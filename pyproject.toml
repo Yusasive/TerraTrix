@@ -1,0 +1,64 @@
+# Workspace root (virtual: not a package itself).
+# Members share one lockfile and one virtualenv at .venv/.
+[project]
+name = "terratrix-workspace"
+version = "0.0.0"
+requires-python = ">=3.12,<3.13"
+
+[tool.uv.workspace]
+members = ["packages/scoring", "apps/api"]
+
+[tool.uv.sources]
+terratrix-scoring = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5.0",
+    "hypothesis>=6.112",
+    "ruff>=0.7",
+    "mypy>=1.13",
+    "types-PyYAML>=6.0",
+    "import-linter>=2.1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "ASYNC", "PT"]
+# E501: line length is owned by `ruff format`; long string literals are allowed.
+ignore = ["S101", "E501"]
+allowed-confusables = ["×", "Σ", "–"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["terratrix_scoring", "app"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S", "PT011"]
+"**/migrations/**" = ["S608"]  # DDL is built from module-constant identifiers
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+exclude = ["migrations/"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["packages/scoring/tests", "apps/api/tests"]
+addopts = "--import-mode=importlib"
+
+# Module boundary rules (ARCHITECTURE §6.2)
+[tool.importlinter]
+root_packages = ["terratrix_scoring", "app"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Scoring core is pure: no dependency on the API"
+type = "forbidden"
+source_modules = ["terratrix_scoring"]
+forbidden_modules = ["app", "fastapi", "sqlalchemy", "redis", "boto3", "httpx"]

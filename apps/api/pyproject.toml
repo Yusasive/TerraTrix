@@ -1,0 +1,30 @@
+[project]
+name = "terratrix-api"
+version = "0.1.0"
+description = "TerraTrix Risk API and workers (FastAPI)."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "terratrix-scoring",
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9,<3",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "geoalchemy2>=0.15",
+    "redis>=5.2",
+    "structlog>=24.4",
+    "python-ulid>=3.0",
+    "h3>=4.1",
+]
+
+[dependency-groups]
+dev = ["httpx>=0.27", "asgi-lifespan>=2.1"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]

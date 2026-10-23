@@ -1,0 +1,67 @@
+# TerraTrix scoring model, model_version 1.0 (TRD §18, ARCHITECTURE §7.2).
+# Expert-prior weights. Refit on pilot outcomes in v1.1 (TRD §24.5).
+# Changes after M0 require a change note approved by TL + DS.
+
+model_version: "1.0"
+
+bands:
+  LOW: [0, 24]
+  MODERATE: [25, 49]
+  HIGH: [50, 74]
+  EXTREME: [75, 100]
+
+subscores:
+  flood:
+    INUND_FREQ: 0.35
+    HAND: 0.30
+    DIST_RIVER: 0.15
+    GSW_OCC_500M: 0.10
+    RX5DAY: 0.10
+  drought:
+    DRT_FREQ: 0.30
+    DRY_SPELLS: 0.25
+    CDD_MAX: 0.15
+    ONSET_SD: 0.15
+    RAIN_SEASON: 0.10
+    RAIN_TREND: 0.05
+  heat:
+    HEAT_DAYS: 0.50
+    HEAT_FREQ: 0.35
+    HEAT_TREND: 0.15
+
+# Indicators where a higher raw value means LOWER risk; their percentile is inverted.
+inverted: [HAND, DIST_RIVER, RAIN_SEASON, RAIN_TREND]
+
+# Trend indicators count only when statistically significant; otherwise neutral 50.
+trend_indicators: [RAIN_TREND, HEAT_TREND]
+trend_significance_p: 0.10
+
+# When an indicator is unavailable (e.g. INUND_FREQ before Sentinel-1 lands),
+# its weight is redistributed proportionally and confidence is penalized.
+missing_indicator_confidence_penalty: 0.15
+
+composite:
+  max_hazard_floor: 0.85
+  crop_weights:
+    maize:   { flood: 0.35, drought: 0.40, heat: 0.25 }
+    rice:    { flood: 0.25, drought: 0.45, heat: 0.30 }
+    sorghum: { flood: 0.30, drought: 0.40, heat: 0.30 }
+    cassava: { flood: 0.40, drought: 0.30, heat: 0.30 }
+    yam:     { flood: 0.45, drought: 0.35, heat: 0.20 }
+    cowpea:  { flood: 0.35, drought: 0.35, heat: 0.30 }
+
+confidence:
+  weights:
+    resolution: 0.30
+    source_agreement: 0.30
+    completeness: 0.20
+    flood_coverage: 0.20
+  s1_full_coverage_seasons: 6
+  high_threshold: 0.75
+  medium_threshold: 0.50
+
+reasons:
+  min_percentile: 60
+  per_hazard: 3
+
+historical_years_allowed: [10, 20, 30]
