@@ -18,6 +18,27 @@ jobs:
     name: Python (scoring, API, pipeline)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # API tests run against real Postgres (RLS) and Redis (rate limits).
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: terratrix
+          POSTGRES_PASSWORD: terratrix
+          POSTGRES_DB: terratrix
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U terratrix -d terratrix"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      PGPASSWORD: terratrix
+      TT_TEST_PG: localhost:5432
+      TT_TEST_REDIS: redis://localhost:6379/15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
@@ -32,6 +53,8 @@ jobs:
         run: uv run mypy packages/scoring/terratrix_scoring apps/api/app pipeline/terratrix_pipeline
       - name: Module boundaries
         run: uv run lint-imports
+      - name: Create roles and test database (same script as docker compose)
+        run: psql -h localhost -U terratrix -d terratrix -v ON_ERROR_STOP=1 -f infra/local/postgres-init.sql
       - name: Tests
         run: uv run pytest -q
       - name: Audit dependencies
@@ -56,7 +79,7 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       PGPASSWORD: terratrix
-      TT_DATABASE_URL: postgresql+asyncpg://terratrix:terratrix@localhost:5432/terratrix
+      TT_MIGRATOR_DATABASE_URL: postgresql+asyncpg://terratrix:terratrix@localhost:5432/terratrix
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0

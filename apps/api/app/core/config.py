@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import cache
 
-from pydantic import Field, PostgresDsn, RedisDsn
+from pydantic import Field, PostgresDsn, RedisDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,8 +27,13 @@ class Settings(BaseSettings):
     service_name: str = "risk-api"
     release: str = "dev"
 
+    # The API connects as tt_app: not the table owner, so Row-Level Security applies.
     database_url: PostgresDsn = Field(
-        default=PostgresDsn("postgresql+asyncpg://terratrix:terratrix@localhost:5432/terratrix")
+        default=PostgresDsn("postgresql+asyncpg://tt_app:tt_app@localhost:5433/terratrix")
+    )
+    # Migrations run as the schema owner (tt_migrator in AWS; the local superuser here).
+    migrator_database_url: PostgresDsn = Field(
+        default=PostgresDsn("postgresql+asyncpg://terratrix:terratrix@localhost:5433/terratrix")
     )
     database_pool_size: int = 10
     redis_url: RedisDsn = Field(default=RedisDsn("redis://localhost:6379/0"))
@@ -40,6 +45,23 @@ class Settings(BaseSettings):
     log_json: bool = True
 
     docs_base_url: str = "https://docs.terratrix.io"
+    # Dashboard origin, used in links sent by email (verification, password reset).
+    app_base_url: str = "http://localhost:3000"
+
+    # Identity (ARCHITECTURE §12). The RS256 signing key is a secret: injected from
+    # Secrets Manager when deployed; generated per process in local and test runs.
+    jwt_private_key: SecretStr | None = None
+    jwt_issuer: str = "https://api.terratrix.io"
+    jwt_audience: str = "terratrix-dashboard"
+    access_token_ttl_seconds: int = 900
+    refresh_token_ttl_days: int = 30
+    email_verification_ttl_hours: int = 48
+    password_reset_ttl_minutes: int = 60
+    # Have I Been Pwned k-anonymity check (TRD §25): only a 5-character SHA-1 prefix leaves.
+    breached_password_check: bool = True
+    login_attempts_per_email: int = 10
+    login_attempts_per_ip: int = 50
+    login_window_seconds: int = 900
 
     @property
     def is_deployed(self) -> bool:

@@ -14,7 +14,7 @@ target_metadata = None  # set to the shared MetaData once ORM models exist
 
 
 def _url() -> str:
-    return config.get_main_option("sqlalchemy.url") or str(get_settings().database_url)
+    return config.get_main_option("sqlalchemy.url") or str(get_settings().migrator_database_url)
 
 
 def run_migrations_offline() -> None:

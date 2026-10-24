@@ -3,28 +3,59 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
+from redis.asyncio import Redis
 
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine, create_sessionmaker
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.modules.identity.email import ConsoleEmailSender, EmailSender
+from app.modules.identity.ratelimit import AttemptLimiter
+from app.modules.identity.router import router as identity_router
+from app.modules.identity.service import IdentityService
+from app.modules.identity.tokens import JwtKeys
 from app.modules.reference.router import router as reference_router
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def default_email_sender(settings: Settings) -> EmailSender:
+    if settings.is_deployed:
+        # Amazon SES arrives with the deployment work; refuse to run without a sender.
+        raise RuntimeError("no email sender configured for a deployed environment")
+    return ConsoleEmailSender()
+
+
+def create_app(
+    settings: Settings | None = None, *, email_sender: EmailSender | None = None
+) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, json=settings.log_json)
+    keys = JwtKeys.from_settings(settings)
+    sender = email_sender or default_email_sender(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = create_engine(settings)
+        redis = Redis.from_url(str(settings.redis_url))
+        http = httpx.AsyncClient(headers={"User-Agent": "TerraTrix/1.0"})
+        sessions = create_sessionmaker(engine)
         app.state.engine = engine
-        app.state.sessions = create_sessionmaker(engine)
+        app.state.sessions = sessions
+        app.state.identity = IdentityService(
+            sessions=sessions,
+            settings=settings,
+            keys=keys,
+            email=sender,
+            http=http,
+            limiter=AttemptLimiter(redis),
+        )
         try:
             yield
         finally:
+            await http.aclose()
+            await redis.aclose()
             await engine.dispose()
 
     app = FastAPI(
@@ -39,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
     app.include_router(reference_router)
+    app.include_router(identity_router)
     return app
 
 

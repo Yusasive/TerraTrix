@@ -7,7 +7,7 @@ dependencies = [
     "terratrix-scoring",
     "fastapi>=0.115,<1",
     "uvicorn[standard]>=0.32",
-    "pydantic>=2.9,<3",
+    "pydantic[email]>=2.9,<3",
     "pydantic-settings>=2.6",
     "sqlalchemy[asyncio]>=2.0.36",
     "asyncpg>=0.30",
@@ -17,6 +17,9 @@ dependencies = [
     "structlog>=24.4",
     "python-ulid>=3.0",
     "h3>=4.1",
+    "argon2-cffi>=23.1",
+    "pyjwt[crypto]>=2.9",
+    "httpx>=0.28,<1",
 ]
 
 [dependency-groups]

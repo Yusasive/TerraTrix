@@ -17,6 +17,7 @@ class IdPrefix(StrEnum):
     WEBHOOK = "whk"
     DELIVERY = "dlv"
     REQUEST = "req"
+    REFRESH_TOKEN = "rtk"  # noqa: S105 - an ID prefix, not a secret
 
 
 def new_id(prefix: IdPrefix) -> str:

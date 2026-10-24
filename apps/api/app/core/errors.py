@@ -21,6 +21,11 @@ log = structlog.get_logger(__name__)
 class ErrorCode(StrEnum):
     MALFORMED_REQUEST = "malformed_request"
     INVALID_API_KEY = "invalid_api_key"
+    UNAUTHENTICATED = "unauthenticated"
+    INVALID_CREDENTIALS = "invalid_credentials"
+    EMAIL_NOT_VERIFIED = "email_not_verified"
+    INVALID_TOKEN = "invalid_token"  # noqa: S105 - an error code, not a secret
+    WEAK_PASSWORD = "weak_password"  # noqa: S105 - an error code, not a secret
     INSUFFICIENT_SCOPE = "insufficient_scope"
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"
@@ -39,6 +44,11 @@ class ErrorCode(StrEnum):
 _STATUS_FOR: dict[ErrorCode, int] = {
     ErrorCode.MALFORMED_REQUEST: 400,
     ErrorCode.INVALID_API_KEY: 401,
+    ErrorCode.UNAUTHENTICATED: 401,
+    ErrorCode.INVALID_CREDENTIALS: 401,
+    ErrorCode.EMAIL_NOT_VERIFIED: 403,
+    ErrorCode.INVALID_TOKEN: 400,
+    ErrorCode.WEAK_PASSWORD: 422,
     ErrorCode.INSUFFICIENT_SCOPE: 403,
     ErrorCode.NOT_FOUND: 404,
     ErrorCode.METHOD_NOT_ALLOWED: 405,

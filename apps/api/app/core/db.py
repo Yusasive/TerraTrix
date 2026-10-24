@@ -36,16 +36,37 @@ def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]
 
 
 @asynccontextmanager
+async def scoped_transaction(
+    sessions: async_sessionmaker[AsyncSession],
+    *,
+    org_id: str | None = None,
+    user_id: str | None = None,
+) -> AsyncIterator[AsyncSession]:
+    """Transaction carrying the RLS context: the organization acted for and/or the user.
+
+    `app.user_id` lets a user see the organizations and memberships they belong to
+    (e.g. at login, before an organization is chosen). Both settings are
+    transaction-local.
+    """
+    async with sessions() as session, session.begin():
+        await session.execute(
+            text(
+                "SELECT set_config('app.org_id', :org_id, true), "
+                "set_config('app.user_id', :user_id, true)"
+            ),
+            {"org_id": org_id or "", "user_id": user_id or ""},
+        )
+        yield session
+
+
+@asynccontextmanager
 async def tenant_transaction(
     sessions: async_sessionmaker[AsyncSession], org_id: str
 ) -> AsyncIterator[AsyncSession]:
     """Open a transaction bound to one organization for RLS."""
     if not org_id:
         raise ValueError("org_id is required for a tenant transaction")
-    async with sessions() as session, session.begin():
-        await session.execute(
-            text("SELECT set_config('app.org_id', :org_id, true)"), {"org_id": org_id}
-        )
+    async with scoped_transaction(sessions, org_id=org_id) as session:
         yield session
 
 

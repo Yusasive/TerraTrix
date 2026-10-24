@@ -9,7 +9,8 @@ services:
       POSTGRES_USER: terratrix
       POSTGRES_PASSWORD: terratrix
       POSTGRES_DB: terratrix
-    ports: ["5432:5432"]
+    # Host port 5433, so another local Postgres on 5432 does not clash.
+    ports: ["5433:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/local/postgres-init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
