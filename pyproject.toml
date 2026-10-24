@@ -50,7 +50,7 @@ exclude = ["migrations/"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["packages/scoring/tests", "apps/api/tests"]
+testpaths = ["packages/scoring/tests", "apps/api/tests", "pipeline/tests"]
 addopts = "--import-mode=importlib"
 
 # Module boundary rules (ARCHITECTURE §6.2)

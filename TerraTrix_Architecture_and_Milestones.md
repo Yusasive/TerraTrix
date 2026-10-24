@@ -1795,7 +1795,7 @@ Freeze `model_version 1.0` inputs so the pipeline and API can be built against a
 | M0-D3 | Indicators computed nationwide for drought and heat for maize (one crop end to end), with distribution plots | A + B | ⬜ Not started |
 | M0-D4 | `docs/methodology.md` v0: indicators, normalization, weights, composite floor, bands, confidence, reason codes, planting buckets, limitations | B | ✅ Done (24 Oct 2026): `docs/methodology.md` v0 draft, awaiting external review |
 | M0-D5 | Decisions on §3 items C2 (planting buckets), C3 (historical windows), C8 (season key), Q-T3, Q-T4 | PO + DS | 🟡 Partial: questions and drafts listed in `docs/methodology.md` §13.2; decisions pending |
-| M0-D6 | Reference location list: 50 points with expected bands (`pipeline/qa/reference_locations.csv`) | B | ⬜ Not started |
+| M0-D6 | Reference location list: 50 points with expected bands (`pipeline/qa/reference_locations.csv`) | B | 🟡 Draft (24 Oct 2026): 50 points in `pipeline/qa/reference_locations.csv`; flood coordinates and expectations to verify (see `pipeline/qa/README.md`) |
 | M0-D7 | Crop list confirmed with at least 2 MFIs (PRD Q1) | PO | ⬜ Not started |
 | Parallel | Repo, CI (lint, unit tests), Docker Compose, API skeleton with RFC 9457 errors and health endpoint, Alembic baseline, Next.js shell with brand tokens, identity module started | C, D, E | 🟡 Partial: done: repo, Docker Compose, API skeleton, Alembic baseline, Next.js shell with brand tokens; to do: CI, identity module |
 

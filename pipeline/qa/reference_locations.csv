@@ -1,0 +1,51 @@
+id,name,state,latitude,longitude,expected_zone,crop,bucket,hist_window,flood,drought,heat,coord_quality,status,rationale
+REF-01,Lokoja confluence floodplain,Kogi,7.790,6.750,SOUTHERN_GUINEA_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,area,draft,Appendix D. Niger-Benue confluence; flooded in 2012 and 2022
+REF-02,Makurdi riverside,Benue,7.735,8.530,SOUTHERN_GUINEA_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,area,draft,Appendix D. Benue river floodplain; flooded in 2012
+REF-03,Ibaji floodplain,Kogi,6.980,6.780,DERIVED_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,area,draft,Low-lying Niger floodplain south of Idah; flooded in 2012 and 2022
+REF-04,Idah riverside,Kogi,7.110,6.730,DERIVED_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,area,draft,East bank of the lower Niger
+REF-05,Agenebode riverside,Edo,7.100,6.690,DERIVED_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,area,draft,West bank of the lower Niger opposite Idah
+REF-06,Ogbaru floodplain,Anambra,6.050,6.770,HUMID_FOREST,maize,MAIN,30,HIGH|EXTREME,,,area,draft,Lower Niger floodplain; flooded in 2012 and 2022
+REF-07,Onitsha riverside,Anambra,6.150,6.780,HUMID_FOREST,maize,MAIN,30,HIGH|EXTREME,,,area,draft,East bank of the lower Niger
+REF-08,Patani,Delta,5.230,6.190,HUMID_FOREST,maize,MAIN,30,HIGH|EXTREME,,,town,draft,Niger Delta on the Forcados river; flooded in 2022
+REF-09,Yenagoa outskirts,Bayelsa,4.920,6.270,HUMID_FOREST,maize,MAIN,30,HIGH|EXTREME,,,area,draft,Niger Delta; flooded in 2012 and 2022
+REF-10,Ahoada,Rivers,5.080,6.650,HUMID_FOREST,maize,MAIN,30,HIGH|EXTREME,,,town,draft,Orashi river floodplain; flooded in 2022
+REF-11,Lafiagi,Kwara,8.860,5.420,SOUTHERN_GUINEA_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,town,draft,Middle Niger floodplain
+REF-12,Pategi,Kwara,8.730,5.750,SOUTHERN_GUINEA_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,town,draft,Middle Niger floodplain
+REF-13,Ibi,Taraba,8.180,9.750,SOUTHERN_GUINEA_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,town,draft,Benue river floodplain
+REF-14,Numan,Adamawa,9.470,12.030,NORTHERN_GUINEA_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,town,draft,Upper Benue floodplain; flooded in 2012 and 2022
+REF-15,Jimeta riverside,Adamawa,9.280,12.460,NORTHERN_GUINEA_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,area,draft,Upper Benue floodplain at Yola
+REF-16,Hadejia floodplain,Jigawa,12.450,10.040,SUDAN_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,area,draft,Hadejia river fadama; flooded in 2022
+REF-17,Nguru wetlands,Yobe,12.880,10.450,SUDAN_SAVANNA,maize,MAIN,30,HIGH|EXTREME,HIGH|EXTREME,HIGH|EXTREME,area,draft,Hadejia-Nguru wetlands in the dry far north
+REF-18,Argungu Rima floodplain,Kebbi,12.740,4.530,SUDAN_SAVANNA,maize,MAIN,30,HIGH|EXTREME,HIGH|EXTREME,,area,draft,Sokoto-Rima fadama; flooded in 2020
+REF-19,Birnin Kebbi fadama,Kebbi,12.450,4.200,SUDAN_SAVANNA,maize,MAIN,30,HIGH|EXTREME,,,area,draft,Sokoto-Rima rice fadama
+REF-20,Jos Plateau,Plateau,9.900,8.860,NORTHERN_GUINEA_SAVANNA,maize,MAIN,30,LOW,,LOW,town,draft,Appendix D. Upland about 1200 m; cool
+REF-21,Mambilla Plateau (Gembu),Taraba,6.710,11.260,NORTHERN_GUINEA_SAVANNA,maize,MAIN,30,LOW,,LOW,town,draft,Upland about 1600 m; montane zone not in the AEZ list
+REF-22,Obudu Plateau,Cross River,6.370,9.370,DERIVED_SAVANNA,maize,MAIN,30,LOW,,LOW,area,draft,Upland about 1500 m; montane zone not in the AEZ list
+REF-23,Ado-Ekiti uplands,Ekiti,7.620,5.220,DERIVED_SAVANNA,maize,MAIN,30,LOW|MODERATE,,,town,draft,Hilly terrain away from major rivers
+REF-24,Shaki,Oyo,8.670,3.390,SOUTHERN_GUINEA_SAVANNA,maize,MAIN,30,LOW|MODERATE,,,town,draft,Upland away from major rivers
+REF-25,Ogbomosho,Oyo,8.130,4.240,DERIVED_SAVANNA,maize,MAIN,30,LOW|MODERATE,,,town,draft,Plateau away from major rivers
+REF-26,Ondo cocoa belt (Idanre),Ondo,7.100,5.130,HUMID_FOREST,maize,MAIN,30,,LOW|MODERATE,LOW|MODERATE,area,draft,Appendix D. Humid forest with reliable rainfall
+REF-27,Akure,Ondo,7.250,5.190,HUMID_FOREST,maize,MAIN,30,,LOW|MODERATE,,town,draft,Humid forest
+REF-28,Ile-Ife,Osun,7.480,4.560,HUMID_FOREST,maize,MAIN,30,,LOW|MODERATE,,town,draft,Humid forest
+REF-29,Benin City,Edo,6.340,5.630,HUMID_FOREST,maize,MAIN,30,,LOW|MODERATE,,town,draft,Humid forest
+REF-30,Owerri,Imo,5.480,7.030,HUMID_FOREST,maize,MAIN,30,,LOW|MODERATE,,town,draft,Humid forest
+REF-31,Umuahia,Abia,5.530,7.490,HUMID_FOREST,maize,MAIN,30,,LOW|MODERATE,,town,draft,Humid forest
+REF-32,Uyo,Akwa Ibom,5.040,7.920,HUMID_FOREST,maize,MAIN,30,,LOW,LOW|MODERATE,town,draft,Very wet coastal south
+REF-33,Calabar,Cross River,4.950,8.320,HUMID_FOREST,maize,MAIN,30,,LOW,LOW|MODERATE,town,draft,Very wet coastal south
+REF-34,Ikom,Cross River,5.960,8.710,HUMID_FOREST,maize,MAIN,30,,LOW|MODERATE,,town,draft,Humid forest
+REF-35,Enugu,Enugu,6.450,7.510,DERIVED_SAVANNA,maize,MAIN,30,,LOW|MODERATE,,town,draft,Derived savanna with reliable rainfall
+REF-36,Northern Sokoto (Illela),Sokoto,13.730,5.300,SUDAN_SAVANNA,maize,MAIN,30,,HIGH|EXTREME,HIGH|EXTREME,town,draft,Appendix D. Dry far north-west
+REF-37,Sokoto,Sokoto,13.060,5.240,SUDAN_SAVANNA,maize,MAIN,30,,HIGH|EXTREME,,town,draft,Dry far north-west
+REF-38,Gwadabawa,Sokoto,13.360,5.240,SUDAN_SAVANNA,maize,MAIN,30,,HIGH|EXTREME,,town,draft,Dry far north-west
+REF-39,Katsina,Katsina,12.990,7.600,SUDAN_SAVANNA,maize,MAIN,30,,HIGH|EXTREME,,town,draft,Dry far north
+REF-40,Daura,Katsina,13.030,8.320,SUDAN_SAVANNA,maize,MAIN,30,,HIGH|EXTREME,,town,draft,Dry far north
+REF-41,Maiduguri environs,Borno,11.850,13.160,SUDAN_SAVANNA,maize,MAIN,30,,HIGH|EXTREME,HIGH|EXTREME,area,draft,Appendix D. Hot dry north-east
+REF-42,Monguno,Borno,12.670,13.610,SAHEL,maize,MAIN,30,,HIGH|EXTREME,HIGH|EXTREME,town,draft,Sahel near Lake Chad
+REF-43,Damasak,Borno,13.100,12.510,SAHEL,maize,MAIN,30,,HIGH|EXTREME,HIGH|EXTREME,town,draft,Sahel on the Niger border
+REF-44,Geidam,Yobe,12.890,11.930,SAHEL,maize,MAIN,30,,HIGH|EXTREME,HIGH|EXTREME,town,draft,Sahel
+REF-45,Gashua,Yobe,12.870,11.050,SUDAN_SAVANNA,maize,MAIN,30,,HIGH|EXTREME,HIGH|EXTREME,town,draft,Dry far north-east
+REF-46,Kano,Kano,12.000,8.520,SUDAN_SAVANNA,maize,MAIN,30,,MODERATE|HIGH,,town,draft,Sudan savanna; drier than the middle belt but wetter than the far north
+REF-47,Ilorin,Kwara,8.500,4.550,SOUTHERN_GUINEA_SAVANNA,maize,MAIN,30,,,LOW|MODERATE,town,draft,Middle-belt control
+REF-48,Minna,Niger,9.610,6.560,SOUTHERN_GUINEA_SAVANNA,maize,MAIN,30,,,LOW|MODERATE,town,draft,Middle-belt control
+REF-49,Bida,Niger,9.080,6.010,SOUTHERN_GUINEA_SAVANNA,maize,MAIN,30,,,LOW|MODERATE,town,draft,Middle-belt control
+REF-50,Zaria,Kaduna,11.080,7.710,NORTHERN_GUINEA_SAVANNA,maize,MAIN,30,,,LOW|MODERATE,town,draft,Northern Guinea savanna control

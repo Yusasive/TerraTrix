@@ -481,6 +481,7 @@ Decisions needed for the M0 freeze. "Draft" is what the code and configuration d
 | R11 | Missing days | Any missing day drops the whole season | Acceptable for CHIRPS and ERA5-Land (both near-complete over Nigeria)? |
 | R12 | Weights | Sub-score and crop weights as in §8 and §9.1 (expert priors) | Any weight the reviewer would change before pilots? |
 | R13 | Trend reasons | Shown only when significant and ranked ≥ 60 | Show any significant adverse trend regardless of rank? |
+| R14 | Heat for rainy-season crops | Maize flowers in Aug in the north and May to Jul elsewhere, when Tmax rarely exceeds 35°C | If `HEAT_DAYS` is 0 for most of Nigeria, the heat score is mostly ties. Lower the limit, use a different heat measure, or accept a weak heat signal for maize? Check on the M0-D3 maps. |
 
 ### 13.2 For the product owner (M0-D5)
 
