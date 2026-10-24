@@ -1,0 +1,190 @@
+# TerraTrix crop calendars, calendar_version 1.0 (TRD Appendix B, ARCHITECTURE §7.3, ADR-004).
+#
+# DRAFT FOR M0 REVIEW. Windows follow Appendix B, which is based on general Nigerian
+# agronomic calendars (FAO GIEWS). They must be validated by an agronomist and the
+# pilot MFIs' field teams before M0 sign-off. Values marked "REVIEW" are not in
+# Appendix B and were chosen for this draft.
+#
+# Conventions
+# - Dates are "MM-DD" in the planting year. A season may run into the next year (cassava).
+# - `days` is the growing window length used for drought indicators, from planting.
+# - The sensitive stage is days after planting, both ends inclusive (55..75 = 21 days).
+# - Buckets: a requested season_start maps to the nearest bucket start; more than
+#   `bucket_match_days` from every bucket is rejected (422) with the allowed windows.
+# - Where onset is computed, each year's window moves by (onset - MAIN start), limited
+#   to +/- `max_onset_shift_days`, for every bucket except SECOND.
+# - `typical: false` marks a crop that is not usually grown in that zone group. It is
+#   still scored, with reason code CROP_ATYPICAL_ZONE and confidence capped at MEDIUM.
+
+calendar_version: "1.0"
+bucket_match_days: 30
+max_onset_shift_days: 30 # REVIEW
+
+# Rainy-season onset (Appendix B): first day on which 3-day rain is >= 20 mm, with no
+# dry spell of 10 days or more in the following 30 days.
+onset:
+  rain_mm: 20
+  rain_days: 3
+  lookahead_days: 30
+  max_dry_days: 10
+
+zone_groups:
+  SOUTH:
+    zones: [HUMID_FOREST, DERIVED_SAVANNA]
+    onset_search_start: "03-01"
+    onset_search_days: 92 # REVIEW: search 1 Mar to 31 May
+  MIDDLE:
+    zones: [SOUTHERN_GUINEA_SAVANNA]
+    onset_search_start: "04-01" # REVIEW: Appendix B gives only south (1 Mar) and north (1 May)
+    onset_search_days: 92
+  NORTH:
+    zones: [NORTHERN_GUINEA_SAVANNA, SUDAN_SAVANNA, SAHEL]
+    onset_search_start: "05-01"
+    onset_search_days: 92 # REVIEW: search 1 May to 31 Jul
+
+crops:
+  maize:
+    heat_threshold_c: 35
+    sensitive_stage: { name: flowering, start_day: 55, end_day: 75 }
+    groups:
+      SOUTH: # Mar to Jul, plus a second season Aug to Nov (bimodal rains)
+        days: 120
+        buckets:
+          EARLY: { start: "02-15" }
+          MAIN: { start: "03-15" }
+          LATE: { start: "04-15" }
+          SECOND: { start: "08-15", days: 100 } # REVIEW: second season not in Appendix B
+      MIDDLE: # Apr/May to Sep
+        days: 120
+        buckets:
+          EARLY: { start: "04-01" }
+          MAIN: { start: "05-01" }
+          LATE: { start: "06-01" }
+      NORTH: # Jun to Sep/Oct
+        days: 120
+        buckets:
+          EARLY: { start: "05-15" }
+          MAIN: { start: "06-15" }
+          LATE: { start: "07-15" }
+
+  rice:
+    heat_threshold_c: 35
+    sensitive_stage: { name: flowering, start_day: 85, end_day: 105 } # REVIEW: ~30 days before maturity
+    groups:
+      SOUTH: # Apr to Aug
+        days: 130
+        buckets:
+          EARLY: { start: "03-15" }
+          MAIN: { start: "04-15" }
+          LATE: { start: "05-15" }
+      MIDDLE: # Jun to Oct
+        days: 130
+        buckets:
+          EARLY: { start: "05-15" }
+          MAIN: { start: "06-15" }
+          LATE: { start: "07-15" }
+      NORTH: # Jun/Jul to Oct/Nov
+        days: 130
+        buckets:
+          EARLY: { start: "06-01" }
+          MAIN: { start: "07-01" }
+          LATE: { start: "08-01" }
+
+  sorghum:
+    heat_threshold_c: 38
+    sensitive_stage: { name: flowering, start_day: 65, end_day: 85 } # REVIEW
+    groups:
+      SOUTH: # not primary: middle-belt dates
+        typical: false
+        days: 130
+        buckets:
+          EARLY: { start: "05-01" }
+          MAIN: { start: "06-01" }
+          LATE: { start: "07-01" }
+      MIDDLE: # May/Jun to Oct
+        days: 130
+        buckets:
+          EARLY: { start: "05-01" }
+          MAIN: { start: "06-01" }
+          LATE: { start: "07-01" }
+      NORTH: # Jun to Oct/Nov
+        days: 130
+        buckets:
+          EARLY: { start: "05-15" }
+          MAIN: { start: "06-15" }
+          LATE: { start: "07-15" }
+
+  cassava:
+    heat_threshold_c: 40
+    sensitive_stage: { name: establishment, start_day: 0, end_day: 90 }
+    groups:
+      # REVIEW: cassava grows 9 to 12 months, but the drought window covers only the
+      # first 180 days (rain-fed establishment and bulking), not the dry season.
+      SOUTH: # Mar to the following year
+        days: 180
+        buckets:
+          EARLY: { start: "03-01" }
+          MAIN: { start: "04-01" }
+          LATE: { start: "05-01" }
+      MIDDLE: # Apr to the following year
+        days: 180
+        buckets:
+          EARLY: { start: "04-01" }
+          MAIN: { start: "05-01" }
+          LATE: { start: "06-01" }
+      NORTH: # limited
+        typical: false
+        days: 180
+        buckets:
+          EARLY: { start: "05-01" }
+          MAIN: { start: "06-01" }
+          LATE: { start: "07-01" }
+
+  yam:
+    heat_threshold_c: 38
+    sensitive_stage: { name: tuber initiation, start_day: 90, end_day: 150 }
+    groups:
+      SOUTH: # Feb/Mar to Aug/Oct
+        days: 210
+        buckets:
+          EARLY: { start: "02-15" }
+          MAIN: { start: "03-15" }
+          LATE: { start: "04-15" }
+      MIDDLE: # Mar/Apr to Oct
+        days: 180
+        buckets:
+          EARLY: { start: "03-15" }
+          MAIN: { start: "04-15" }
+          LATE: { start: "05-15" }
+      NORTH: # limited
+        typical: false
+        days: 160
+        buckets:
+          EARLY: { start: "04-15" }
+          MAIN: { start: "05-15" }
+          LATE: { start: "06-15" }
+
+  cowpea:
+    heat_threshold_c: 35
+    sensitive_stage: { name: flowering and pod fill, start_day: 35, end_day: 65 } # REVIEW
+    groups:
+      # In the south cowpea is mainly the Aug to Oct second-season crop; it is the
+      # MAIN bucket here (ARCHITECTURE C2 suggested a SECOND bucket; decide at M0-D5).
+      SOUTH:
+        days: 75
+        buckets:
+          EARLY: { start: "07-15" }
+          MAIN: { start: "08-15" }
+          LATE: { start: "09-15" }
+      MIDDLE: # Jul to Oct
+        days: 75
+        buckets:
+          EARLY: { start: "06-15" }
+          MAIN: { start: "07-15" }
+          LATE: { start: "08-15" }
+      NORTH: # Jul/Aug to Oct
+        days: 75
+        buckets:
+          EARLY: { start: "06-25" }
+          MAIN: { start: "07-25" }
+          LATE: { start: "08-25" }

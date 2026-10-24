@@ -65,3 +65,6 @@ reasons:
   per_hazard: 3
 
 historical_years_allowed: [10, 20, 30]
+
+# Crop windows, planting buckets and sensitive stages: configs/calendars/v1.0.yaml.
+calendar_version: "1.0"

@@ -76,6 +76,7 @@ class ModelConfig(_Frozen):
     confidence: ConfidenceConfig
     reasons: ReasonsConfig
     historical_years_allowed: tuple[int, ...]
+    calendar_version: str
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -119,20 +120,20 @@ def load_config_file(path: Path) -> ModelConfig:
         return parse_config(yaml.safe_load(fh))
 
 
-def _packaged_config_text(version: str) -> str:
-    filename = f"v{version}.yaml"
+def packaged_text(relative_path: str) -> str:
+    """Read a file shipped under configs/, e.g. "v1.0.yaml" or "calendars/v1.0.yaml"."""
     # Installed wheel: configs are force-included as terratrix_scoring/_configs.
-    packaged = resources.files("terratrix_scoring").joinpath("_configs", filename)
+    packaged = resources.files("terratrix_scoring").joinpath("_configs", relative_path)
     if packaged.is_file():
         return packaged.read_text(encoding="utf-8")
     # Editable / workspace install: configs/ sits next to the package directory.
-    source_tree = Path(__file__).resolve().parent.parent / "configs" / filename
+    source_tree = Path(__file__).resolve().parent.parent / "configs" / relative_path
     if source_tree.is_file():
         return source_tree.read_text(encoding="utf-8")
-    raise FileNotFoundError(f"no packaged model config for version {version!r}")
+    raise FileNotFoundError(f"no packaged config {relative_path!r}")
 
 
 @cache
 def load_config(version: str = "1.0") -> ModelConfig:
     """Load and validate a packaged model configuration (cached per version)."""
-    return parse_config(yaml.safe_load(_packaged_config_text(version)))
+    return parse_config(yaml.safe_load(packaged_text(f"v{version}.yaml")))

@@ -1790,7 +1790,7 @@ Freeze `model_version 1.0` inputs so the pipeline and API can be built against a
 
 | ID | Deliverable | Workstream | Status |
 |---|---|---|---|
-| M0-D1 | `packages/scoring/configs/v1.0.yaml` and `calendars/v1.0.yaml`, schema-validated | B | 🟡 Partial: `v1.0.yaml` done and schema-validated; `calendars/v1.0.yaml` to do |
+| M0-D1 | `packages/scoring/configs/v1.0.yaml` and `calendars/v1.0.yaml`, schema-validated | B | ✅ Done (24 Oct 2026): both files schema-validated; calendar values are a draft awaiting agronomist review (exit criteria) |
 | M0-D2 | Indicator functions (SPI, CDD, dry spells, onset, Sen's slope + Mann-Kendall, heat days, Rx5day) with unit tests against hand-computed fixtures | B | ✅ Done (24 Oct 2026): `terratrix_scoring.indicators`, 27 tests |
 | M0-D3 | Indicators computed nationwide for drought and heat for maize (one crop end to end), with distribution plots | A + B | ⬜ Not started |
 | M0-D4 | `docs/methodology.md` v0: indicators, normalization, weights, composite floor, bands, confidence, reason codes, planting buckets, limitations | B | ⬜ Not started |
