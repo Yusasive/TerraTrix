@@ -43,21 +43,34 @@ def day_url(day: date) -> str:
 
 
 def http_fetcher(client: httpx.Client, *, retries: int = 5) -> Fetcher:
-    """Fetch one day's .tif.gz, retrying network errors and 5xx/429 with backoff."""
+    """Fetch one day's GeoTIFF, retrying network errors and 5xx/429 with backoff.
 
-    def fetch(day: date) -> bytes:
-        url = day_url(day)
+    Files are normally .tif.gz, but some months are stored uncompressed (e.g. December
+    2021 is .tif only), so a 404 on .tif.gz falls back to .tif.
+    """
+
+    def get(url: str) -> bytes | None:
         for attempt in range(retries):
             try:
                 resp = client.get(url)
                 if resp.status_code == 200:
                     return resp.content
+                if resp.status_code == 404:
+                    return None
                 if resp.status_code not in (429, 500, 502, 503, 504):
                     resp.raise_for_status()
             except httpx.TransportError as exc:
                 log.debug("fetch %s failed (%s), attempt %d", url, exc, attempt + 1)
             time.sleep(2**attempt)
         raise RuntimeError(f"giving up on {url} after {retries} attempts")
+
+    def fetch(day: date) -> bytes:
+        url = day_url(day)
+        for candidate in (url, url.removesuffix(".gz")):
+            content = get(candidate)
+            if content is not None:
+                return content
+        raise FileNotFoundError(f"{url} (and .tif) not found")
 
     return fetch
 
@@ -72,9 +85,13 @@ class ClippedDay:
     """Pixel-centre longitudes, ascending."""
 
 
-def clip(tif_gz: bytes, bbox: BBox) -> ClippedDay:
-    """Read the pixels whose cells overlap `bbox` from a gzipped CHIRPS GeoTIFF."""
-    with MemoryFile(gzip.decompress(tif_gz)) as mem, mem.open() as ds:
+GZIP_MAGIC = b"\x1f\x8b"
+
+
+def clip(tif: bytes, bbox: BBox) -> ClippedDay:
+    """Read the pixels whose cells overlap `bbox` from a CHIRPS GeoTIFF (gzipped or not)."""
+    raw = gzip.decompress(tif) if tif.startswith(GZIP_MAGIC) else tif
+    with MemoryFile(raw) as mem, mem.open() as ds:
         inverse = ~ds.transform
         col0, row0 = inverse @ (bbox.west, bbox.north)
         col1, row1 = inverse @ (bbox.east, bbox.south)

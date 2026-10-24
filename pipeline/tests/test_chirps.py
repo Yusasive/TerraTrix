@@ -4,6 +4,7 @@ import gzip
 from datetime import date
 from pathlib import Path
 
+import httpx
 import numpy as np
 import pytest
 import xarray as xr
@@ -69,6 +70,36 @@ def test_clip_nodata_becomes_nan() -> None:
     out = chirps.clip(_tif_gz(values), BBox(west=2.4, south=4.0, east=3.0, north=4.5))
     assert np.isnan(out.precip[5, 2])
     assert np.isnan(out.precip).sum() == 1
+
+
+def test_clip_accepts_uncompressed_tif() -> None:
+    bbox = BBox(west=2.4, south=4.0, east=3.0, north=4.5)
+    gz = _tif_gz(_grid())
+    plain = chirps.clip(gzip.decompress(gz), bbox)
+    np.testing.assert_array_equal(plain.precip, chirps.clip(gz, bbox).precip)
+
+
+def test_fetcher_falls_back_to_uncompressed() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path.rsplit("/", 1)[-1])
+        if request.url.path.endswith(".gz"):
+            return httpx.Response(404)
+        return httpx.Response(200, content=b"tif-bytes")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert chirps.http_fetcher(client)(date(2021, 12, 1)) == b"tif-bytes"
+    assert seen == ["chirps-v2.0.2021.12.01.tif.gz", "chirps-v2.0.2021.12.01.tif"]
+
+
+def test_fetcher_missing_day_raises() -> None:
+    transport = httpx.MockTransport(lambda r: httpx.Response(404))
+    with (
+        httpx.Client(transport=transport) as client,
+        pytest.raises(FileNotFoundError, match=r"2021\.12\.01"),
+    ):
+        chirps.http_fetcher(client)(date(2021, 12, 1))
 
 
 def test_clip_outside_grid_rejected() -> None:
