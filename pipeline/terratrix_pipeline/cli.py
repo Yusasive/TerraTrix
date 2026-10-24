@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 
 from terratrix_pipeline.compute import rainfall
-from terratrix_pipeline.ingest import chirps
+from terratrix_pipeline.ingest import chirps, era5land
 from terratrix_pipeline.prepare import aez
 from terratrix_pipeline.regions import NIGERIA
 from terratrix_scoring import Crop, PlantingBucket, load_calendars
@@ -26,6 +26,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--years", type=_years, required=True, help="e.g. 1996-2025")
     p.add_argument("--out", type=Path, default=Path("data/raw/chirps"))
     p.add_argument("--workers", type=int, default=8)
+
+    p = sub.add_parser("ingest-era5land", help="Download ERA5-Land daily max temperature (CDS)")
+    p.add_argument("--years", type=_years, required=True, help="e.g. 1996-2025")
+    p.add_argument("--out", type=Path, default=Path("data/raw/era5land_tmax"))
+    p.add_argument("--parallel", type=int, default=3, help="CDS requests in flight")
 
     p = sub.add_parser("build-aez", help="Agro-ecological zone map from CHIRPS rainfall")
     p.add_argument("--chirps", type=Path, default=Path("data/raw/chirps"))
@@ -57,6 +62,8 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "ingest-chirps":
         chirps.ingest(args.years, args.out, NIGERIA, workers=args.workers)
+    elif args.command == "ingest-era5land":
+        era5land.ingest(args.years, args.out, NIGERIA, parallel=args.parallel)
     elif args.command == "compute-rainfall":
         rainfall.run(
             args.chirps,
