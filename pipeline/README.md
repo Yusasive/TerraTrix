@@ -7,13 +7,14 @@ Offline jobs that turn open climate and terrain data into indicator and score ta
 
 | Command | What it does | Output |
 |---|---|---|
-| `uv run tt-pipeline ingest-chirps --years 1996-2025` | Downloads CHIRPS v2.0 daily rainfall (Africa, 0.05°) and keeps only Nigeria plus a 0.25° buffer | `data/raw/chirps/chirps_v2.0_<year>.nc`, about 25 MB per year |
+| `uv run tt-pipeline ingest-chirps --years 1996-2025` | Downloads CHIRPS v2.0 daily rainfall (Africa, 0.05°) and keeps only Nigeria plus a 0.25° buffer | `data/raw/chirps/chirps_v2.0_<year>.nc`, about 16 MB per year (205 × 253 pixels) |
 
 `data/` is git-ignored. Downloads resume at the first missing year; a year is written only when
 complete.
 
 A full 30-year CHIRPS run downloads about 30 GB (2.8 MB per day). It is limited by bandwidth:
-about 7 hours at 10 Mbit/s, about 1 hour at 100 Mbit/s. Each year is held in memory until
+measured at 3 to 4 minutes per year (about 1 h 40 min for 30 years), but up to 7 hours on a
+10 Mbit/s connection. Each year is held in memory until
 complete, so stopping mid-year loses that year's progress only. (The IRI Data Library can
 subset Nigeria server-side, but was slower: about 3 minutes per month in a test.)
 
