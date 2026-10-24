@@ -237,7 +237,7 @@ flowchart TB
 |---|---|---|---|---|
 | `risk-api` | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 async, rasterio | All public and dashboard REST endpoints, auth, scoring finish, policy, persistence, metering | CPU 60%, p95 latency | Stateless (warm COG handles, connection pools) |
 | `workers` | Same codebase, different entrypoint (`python -m app.workers <queue>`) | Batch scoring, PDF rendering, webhook delivery, purge, usage rollups, email | Queue depth | Stateless |
-| `dashboard` | Next.js 15 App Router, TypeScript, Tailwind, shadcn/ui, TanStack Query, MapLibre | UI and BFF (session cookies, proxy to API) | CPU | Stateless |
+| `dashboard` | Next.js 16 App Router, TypeScript, Tailwind, shadcn/ui, TanStack Query, MapLibre | UI and BFF (session cookies, proxy to API) | CPU | Stateless |
 | `pipeline` | Python, xarray, rioxarray, Dask, GDAL, WhiteboxTools, h3 | Stages 1 to 9 (TRD §17) | Per task sizing | Writes versioned S3 prefixes |
 | `backtest` | Same image as pipeline, CLI + notebooks | Point-in-time scoring, metrics, PDF report | Per run | Writes to `backtest` schema and S3 |
 | PostgreSQL | RDS 16 + PostGIS 3.4 | Tenancy, reports, ledger, reference and score tables | Vertical, read replica later | Durable |
@@ -1492,6 +1492,7 @@ Each ADR gets its own file in `docs/adr/NNN-title.md` (context, decision, conseq
 | 014 | Region af-south-1 for serving | Proposed (pending Q3 in PRD) | Cape Town, with documented NDPA transfer basis | Nigerian provider (fewer managed services); eu-west-1 (higher latency) |
 | 015 | Self-hosted map tiles (PMTiles) | Proposed | Protomaps basemap + our hazard tiles on CloudFront | Mapbox / Google Maps (per-load fees, licence terms on derived data) |
 | 016 | Policy rules as constrained JSON DSL | Proposed | Ordered conditions on whitelisted fields | Expression language (injection risk, hard UI) |
+| 017 | Web first, no mobile app in MVP | Accepted | One responsive web dashboard (Next.js) for all users; phone layouts use a bottom nav; no native or PWA app | Native iOS/Android app (second codebase, store releases); PWA install (no MVP need) |
 
 ---
 

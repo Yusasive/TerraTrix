@@ -1,0 +1,13 @@
+{
+  "name": "terratrix",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dashboard": "pnpm --filter @terratrix/dashboard dev",
+    "dashboard:build": "pnpm --filter @terratrix/dashboard build",
+    "dashboard:check": "pnpm --filter @terratrix/dashboard check"
+  }
+}

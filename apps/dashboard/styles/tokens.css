@@ -1,0 +1,40 @@
+/*
+ * TerraTrix brand tokens (ARCHITECTURE §14.6, assets/TerraTrix Climate Tech Brand Guide.png).
+ * Raw brand values live here; app/globals.css maps them onto Tailwind and shadcn/ui names.
+ */
+:root {
+  /* Core brand */
+  --tt-forest: #174d3a; /* primary */
+  --tt-pine: #10382c; /* hover, sidebar */
+  --tt-sage: #a8c4af; /* secondary */
+  --tt-ivory: #f7f8f5; /* background */
+  --tt-ink: #202923; /* text */
+  --tt-gold: #d9ae55; /* accent */
+
+  /* Neutrals derived from ink and ivory */
+  --tt-muted-ink: #5b6660; /* secondary text, 5.6:1 on ivory */
+  --tt-line: #e3e7e1;
+  --tt-surface: #ffffff;
+  --tt-surface-sunken: #eef1ec;
+
+  /*
+   * Risk bands. The base colour is for fills (bars, map cells, icons).
+   * Text on a tinted chip uses the darker -fg shade so it passes WCAG AA
+   * (base Moderate and High on white are only 2.3:1 and 2.9:1).
+   */
+  --tt-risk-low: #23845b;
+  --tt-risk-low-fg: #1a6646;
+  --tt-risk-low-bg: #e5f0eb;
+  --tt-risk-moderate: #d9a12e;
+  --tt-risk-moderate-fg: #82590a;
+  --tt-risk-moderate-bg: #faf4e6;
+  --tt-risk-high: #e77a32;
+  --tt-risk-high-fg: #a1480e;
+  --tt-risk-high-bg: #fcefe6;
+  --tt-risk-extreme: #c94444;
+  --tt-risk-extreme-fg: #a13030;
+  --tt-risk-extreme-bg: #f9e9e9;
+
+  --tt-radius: 0.625rem;
+  --tt-shadow-card: 0 1px 2px rgb(16 56 44 / 0.04), 0 1px 3px rgb(16 56 44 / 0.06);
+}

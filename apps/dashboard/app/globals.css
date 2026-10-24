@@ -1,0 +1,88 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+/* shadcn/ui semantic names, pointed at brand tokens. */
+:root {
+  --background: var(--tt-ivory);
+  --foreground: var(--tt-ink);
+  --card: var(--tt-surface);
+  --card-foreground: var(--tt-ink);
+  --popover: var(--tt-surface);
+  --popover-foreground: var(--tt-ink);
+  --primary: var(--tt-forest);
+  --primary-foreground: #ffffff;
+  --secondary: var(--tt-surface);
+  --secondary-foreground: var(--tt-forest);
+  --muted: var(--tt-surface-sunken);
+  --muted-foreground: var(--tt-muted-ink);
+  --accent: var(--tt-surface-sunken);
+  --accent-foreground: var(--tt-ink);
+  --destructive: var(--tt-risk-extreme-fg);
+  --border: var(--tt-line);
+  --input: var(--tt-line);
+  --ring: var(--tt-forest);
+  --radius: var(--tt-radius);
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-prose: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-forest: var(--tt-forest);
+  --color-pine: var(--tt-pine);
+  --color-sage: var(--tt-sage);
+  --color-ivory: var(--tt-ivory);
+  --color-ink: var(--tt-ink);
+  --color-gold: var(--tt-gold);
+
+  --color-risk-low: var(--tt-risk-low);
+  --color-risk-low-fg: var(--tt-risk-low-fg);
+  --color-risk-low-bg: var(--tt-risk-low-bg);
+  --color-risk-moderate: var(--tt-risk-moderate);
+  --color-risk-moderate-fg: var(--tt-risk-moderate-fg);
+  --color-risk-moderate-bg: var(--tt-risk-moderate-bg);
+  --color-risk-high: var(--tt-risk-high);
+  --color-risk-high-fg: var(--tt-risk-high-fg);
+  --color-risk-high-bg: var(--tt-risk-high-bg);
+  --color-risk-extreme: var(--tt-risk-extreme);
+  --color-risk-extreme-fg: var(--tt-risk-extreme-fg);
+  --color-risk-extreme-bg: var(--tt-risk-extreme-bg);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-card: var(--tt-shadow-card);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+}

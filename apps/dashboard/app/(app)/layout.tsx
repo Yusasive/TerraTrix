@@ -1,0 +1,35 @@
+import type { ReactNode } from "react";
+import { Suspense } from "react";
+
+import { ApiStatus } from "@/components/shell/api-status";
+import { MobileNav } from "@/components/shell/mobile-nav";
+import { Sidebar } from "@/components/shell/sidebar";
+import { Topbar } from "@/components/shell/topbar";
+
+// Sessions and the test-mode toggle land with auth (M1-D2); until then this shell is local-only.
+export default function AppLayout({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-dvh">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2"
+      >
+        Skip to content
+      </a>
+      <Sidebar
+        footer={
+          <Suspense fallback={<p className="text-xs text-sage">Checking API…</p>}>
+            <ApiStatus />
+          </Suspense>
+        }
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar envLabel="Local" />
+        <main id="main" className="flex-1 px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">
+          <div className="mx-auto w-full max-w-6xl">{children}</div>
+        </main>
+      </div>
+      <MobileNav />
+    </div>
+  );
+}
