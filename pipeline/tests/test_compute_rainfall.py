@@ -115,6 +115,10 @@ def test_compute_rainfall_end_to_end(tmp_path: Path) -> None:
     assert south > north > 0
     assert float(ds["ONSET_FOUND_SHARE"][0, 0]) == pytest.approx(1.0)
     assert 0 < float(ds["ONSET_SD"][0, 0]) < 10
+    # Per-year onsets are kept for the heat stage.
+    assert ds["ONSET"].dims == ("year", "lat", "lon")
+    assert list(ds.year.values) == list(years)
+    assert np.isnan(ds["ONSET"][:, 1, 1]).all()  # sea
     for name in ("maps", "distributions"):
         assert (tmp_path / "out" / f"maize_MAIN_12y_rainfall_{name}.png").stat().st_size > 0
     assert (

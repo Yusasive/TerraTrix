@@ -39,7 +39,14 @@ def heat_indicators(
 
     Returns (values by indicator code, trend p-values by indicator code).
     """
-    days = hot_days(tmax, threshold_c)
+    return aggregate_heat(hot_days(tmax, threshold_c))
+
+
+def aggregate_heat(
+    hot_days_per_season: npt.ArrayLike,
+) -> tuple[dict[str, FloatArray], dict[str, FloatArray]]:
+    """Heat indicators from per-season hot-day counts, (..., seasons) -> (...)."""
+    days = as_float(hot_days_per_season)
     heat_trend = trend(days)
     values: dict[str, FloatArray] = {
         "HEAT_DAYS": nanmean(days),

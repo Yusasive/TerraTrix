@@ -7,7 +7,7 @@ Not imported by `terratrix_scoring` itself: the API reads precomputed
 indicators and never needs these functions at request time.
 """
 
-from terratrix_scoring.indicators.heat import heat_indicators, hot_days
+from terratrix_scoring.indicators.heat import aggregate_heat, heat_indicators, hot_days
 from terratrix_scoring.indicators.rainfall import (
     aggregate_rainfall,
     dry_spell_count,
@@ -25,6 +25,7 @@ from terratrix_scoring.indicators.trend import Trend, mann_kendall_p, sens_slope
 
 __all__ = [
     "Trend",
+    "aggregate_heat",
     "aggregate_rainfall",
     "dry_spell_count",
     "heat_indicators",

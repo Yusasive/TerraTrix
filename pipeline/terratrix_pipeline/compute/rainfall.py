@@ -16,6 +16,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
+from terratrix_pipeline.compute.review import Panel, write_review
 from terratrix_pipeline.prepare.aez import read_zones
 from terratrix_scoring import Calendars, Crop, PlantingBucket
 from terratrix_scoring.aez import ZONE_ORDER
@@ -36,6 +37,30 @@ def _load_pixels(path: Path, mask: npt.NDArray[np.bool_]) -> npt.NDArray[np.floa
     """Daily rainfall of the masked pixels, shape (pixels, days)."""
     with xr.open_dataset(path, engine="h5netcdf") as ds:
         return np.ascontiguousarray(ds["precip"].values[:, mask].T)
+
+
+def window_starts(
+    year: int,
+    cal: Calendars,
+    crop: Crop,
+    bucket: PlantingBucket,
+    group: ZoneGroup,
+    onset: npt.NDArray[np.float64],
+) -> npt.NDArray[np.int64]:
+    """Planting day (index from 1 Jan of `year`) per pixel, moved by that year's onset.
+
+    `onset` is days after the zone group's onset search start, NaN where none was found
+    (the nominal date is used). Matches `terratrix_scoring.season_window`.
+    """
+    gcal = cal.crops[crop].groups[group]
+    start = np.full(onset.shape, _day_index(year, gcal.buckets[bucket].start), dtype=np.int64)
+    if bucket is not PlantingBucket.SECOND:
+        search_start = _day_index(year, cal.zone_groups[group].onset_search_start)
+        main = _day_index(year, gcal.buckets[PlantingBucket.MAIN].start)
+        limit = cal.max_onset_shift_days
+        shift = np.clip(search_start + onset - main, -limit, limit)
+        start += np.nan_to_num(shift, nan=0.0).astype(np.int64)
+    return start
 
 
 def place_windows(
@@ -68,14 +93,7 @@ def place_windows(
         max_dry_days=rule.max_dry_days,
     )
 
-    start = np.full(series.shape[0], _day_index(year, spec.start), dtype=np.int64)
-    if bucket is not PlantingBucket.SECOND:
-        main = _day_index(year, gcal.buckets[PlantingBucket.MAIN].start)
-        shift = np.clip(
-            search_start + onset - main, -cal.max_onset_shift_days, cal.max_onset_shift_days
-        )
-        start += np.nan_to_num(shift, nan=0.0).astype(np.int64)
-
+    start = window_starts(year, cal, crop, bucket, group, onset)
     length = spec.days or gcal.days
     idx = start[:, None] + np.arange(length)
     inside = idx < series.shape[1]
@@ -125,12 +143,19 @@ def compute_rainfall(
         out[mask] = flat
         return out
 
-    data = {code: (("lat", "lon"), grid(v)) for code, v in values.items()}
+    data: dict[str, tuple[tuple[str, ...], npt.NDArray[np.float32]]] = {
+        code: (("lat", "lon"), grid(v)) for code, v in values.items()
+    }
     data["RAIN_TREND_P"] = (("lat", "lon"), grid(pvals["RAIN_TREND"]))
     data["ONSET_FOUND_SHARE"] = (("lat", "lon"), grid(onset_found))
+    # Per-year onset (days after the zone group's search start), reused by the heat stage
+    # so its windows move with the same onsets.
+    onset_grid = np.full((n_years, *mask.shape), np.nan, dtype=np.float32)
+    onset_grid[:, mask] = onsets.T
+    data["ONSET"] = (("year", "lat", "lon"), onset_grid)
     return xr.Dataset(
         data,
-        coords={"lat": lat, "lon": lon},
+        coords={"year": np.array(list(years)), "lat": lat, "lon": lon},
         attrs={
             "crop": crop.value,
             "bucket": bucket.value,
@@ -141,9 +166,7 @@ def compute_rainfall(
     )
 
 
-# --- review outputs (M0-D3: maps, distributions, plausibility) --------------------------
-
-MAP_PANELS = (
+MAP_PANELS: tuple[Panel, ...] = (
     ("RAIN_SEASON", "Season rainfall (mm)", "YlGnBu"),
     ("DRT_FREQ", "Drought season frequency (SPI ≤ -1)", "YlOrBr"),
     ("CDD_MAX", "Longest dry run (days)", "YlOrBr"),
@@ -155,103 +178,12 @@ MAP_PANELS = (
 )
 
 
-def plot_maps(ds: xr.Dataset, path: Path) -> None:
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    fig, axes = plt.subplots(2, 4, figsize=(16, 7.5), dpi=120)
-    for ax, (code, title, cmap) in zip(axes.flat, MAP_PANELS, strict=True):
-        values = ds[code]
-        kwargs: dict[str, object] = {"cmap": cmap, "shading": "auto"}
-        if code == "RAIN_TREND":
-            limit = float(np.nanpercentile(np.abs(values), 98))
-            kwargs.update(vmin=-limit, vmax=limit)
-        else:
-            kwargs.update(
-                vmin=float(np.nanpercentile(values, 2)), vmax=float(np.nanpercentile(values, 98))
-            )
-        mesh = ax.pcolormesh(ds.lon, ds.lat, values, **kwargs)
-        ax.set_title(title, fontsize=9)
-        ax.set_aspect("equal")
-        ax.tick_params(labelsize=7)
-        fig.colorbar(mesh, ax=ax, shrink=0.75).ax.tick_params(labelsize=7)
-    fig.suptitle(
-        f"{ds.attrs['crop'].title()} {ds.attrs['bucket']} bucket, rainfall indicators, CHIRPS {ds.attrs['years']}",
-        fontsize=11,
-    )
-    fig.tight_layout()
-    fig.savefig(path)
-    plt.close(fig)
-
-
-def plot_distributions(ds: xr.Dataset, groups: xr.DataArray, path: Path) -> None:
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    fig, axes = plt.subplots(2, 4, figsize=(16, 7), dpi=120)
-    colours = {ZoneGroup.SOUTH: "#1f5e3c", ZoneGroup.MIDDLE: "#7fb36a", ZoneGroup.NORTH: "#c8a46a"}
-    for ax, (code, title, _) in zip(axes.flat, MAP_PANELS, strict=True):
-        values = ds[code].values
-        finite = values[np.isfinite(values)]
-        ax.set_title(title, fontsize=9)
-        ax.tick_params(labelsize=7)
-        if finite.size == 0:
-            ax.text(0.5, 0.5, "no data", ha="center", va="center", transform=ax.transAxes)
-            continue
-        lo, hi = np.percentile(finite, 0.5), np.percentile(finite, 99.5)
-        bins = np.linspace(lo, hi, 40) if hi > lo else 10
-        for group, colour in colours.items():
-            sel = values[(groups.values == group.value) & np.isfinite(values)]
-            ax.hist(sel, bins=bins, alpha=0.6, color=colour, label=group.value.title())
-    axes.flat[0].legend(fontsize=8)
-    fig.suptitle(
-        "Distribution by zone group (all land pixels; cropland mask not applied yet)", fontsize=11
-    )
-    fig.tight_layout()
-    fig.savefig(path)
-    plt.close(fig)
-
-
-def zone_groups_grid(aez_path: Path, cal: Calendars) -> xr.DataArray:
-    zone, lat, lon = read_zones(aez_path)
+def zone_group_names(zone: npt.NDArray[np.int8], cal: Calendars) -> npt.NDArray[np.object_]:
+    """Zone group name per grid cell ("" where no zone)."""
     names = np.full(zone.shape, "", dtype=object)
     for idx, z in enumerate(ZONE_ORDER):
         names[zone == idx] = cal.group_of(z).value
-    return xr.DataArray(names, dims=("lat", "lon"), coords={"lat": lat, "lon": lon})
-
-
-def summary(ds: xr.Dataset, groups: xr.DataArray, reference_csv: Path | None) -> str:
-    import csv
-
-    codes = [c for c, _, _ in MAP_PANELS]
-    lines = [
-        f"{ds.attrs['crop']} {ds.attrs['bucket']}, {ds.attrs['years']}",
-        "",
-        "Median by zone group:",
-    ]
-    lines.append("  " + f"{'group':8s}" + "".join(f"{c:>18s}" for c in codes))
-    for group in ZoneGroup:
-        sel = groups.values == group.value
-        meds = [float(np.nanmedian(ds[c].values[sel])) for c in codes]
-        lines.append("  " + f"{group.value:8s}" + "".join(f"{m:18.2f}" for m in meds))
-    if reference_csv is not None:
-        lines += ["", "Reference locations:"]
-        lines.append("  " + f"{'name':30s}" + "".join(f"{c:>18s}" for c in codes))
-        with reference_csv.open(encoding="utf-8", newline="") as fh:
-            for row in csv.DictReader(fh):
-                px = ds.sel(
-                    lat=float(row["latitude"]), lon=float(row["longitude"]), method="nearest"
-                )
-                lines.append(
-                    "  "
-                    + f"{row['name'][:30]:30s}"
-                    + "".join(f"{float(px[c]):18.2f}" for c in codes)
-                )
-    return "\n".join(lines)
+    return names
 
 
 def run(
@@ -269,10 +201,8 @@ def run(
     stem = f"{crop.value}_{bucket.value}_{len(years)}y_rainfall"
     nc = out_dir / f"{stem}.nc"
     ds.to_netcdf(nc, engine="h5netcdf")
-    groups = zone_groups_grid(aez_path, cal)
-    plot_maps(ds, out_dir / f"{stem}_maps.png")
-    plot_distributions(ds, groups, out_dir / f"{stem}_distributions.png")
-    text = summary(ds, groups, reference_csv)
-    (out_dir / f"{stem}_summary.txt").write_text(text + "\n", encoding="utf-8")
+    zone, _, _ = read_zones(aez_path)
+    title = f"{crop.value.title()} {bucket.value} bucket, rainfall indicators, CHIRPS {ds.attrs['years']}"
+    write_review(ds, zone_group_names(zone, cal), MAP_PANELS, title, out_dir, stem, reference_csv)
     log.info("wrote %s", nc)
     return nc

@@ -6,7 +6,7 @@ import argparse
 import logging
 from pathlib import Path
 
-from terratrix_pipeline.compute import rainfall
+from terratrix_pipeline.compute import heat, rainfall
 from terratrix_pipeline.ingest import chirps, era5land
 from terratrix_pipeline.prepare import aez
 from terratrix_pipeline.regions import NIGERIA
@@ -56,6 +56,26 @@ def main(argv: list[str] | None = None) -> None:
         default=Path(__file__).resolve().parents[1] / "qa" / "reference_locations.csv",
     )
 
+    p = sub.add_parser("compute-heat", help="Heat indicators for every ERA5-Land pixel, one crop")
+    p.add_argument("--crop", type=Crop, default=Crop.MAIZE)
+    p.add_argument("--bucket", type=PlantingBucket, default=PlantingBucket.MAIN)
+    p.add_argument("--years", type=_years, required=True, help="historical window, e.g. 1996-2025")
+    p.add_argument("--era5", type=Path, default=Path("data/raw/era5land_tmax"))
+    p.add_argument("--aez", type=Path, default=Path("data/derived/aez/aez_v1.0.nc"))
+    p.add_argument(
+        "--rainfall",
+        type=Path,
+        default=None,
+        help="rainfall stage output with per-year onsets (default: nominal dates)",
+    )
+    p.add_argument("--out", type=Path, default=Path("data/derived/indicators"))
+    p.add_argument("--calendar", default="1.0")
+    p.add_argument(
+        "--reference",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "qa" / "reference_locations.csv",
+    )
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request otherwise
@@ -68,6 +88,18 @@ def main(argv: list[str] | None = None) -> None:
         rainfall.run(
             args.chirps,
             args.aez,
+            args.out,
+            load_calendars(args.calendar),
+            args.crop,
+            args.bucket,
+            args.years,
+            args.reference,
+        )
+    elif args.command == "compute-heat":
+        heat.run(
+            args.era5,
+            args.aez,
+            args.rainfall,
             args.out,
             load_calendars(args.calendar),
             args.crop,
