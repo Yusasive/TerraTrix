@@ -26,6 +26,7 @@ def main(argv: list[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request otherwise
 
     if args.command == "ingest-chirps":
         chirps.ingest(args.years, args.out, NIGERIA, workers=args.workers)

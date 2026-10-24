@@ -112,6 +112,7 @@ def ingest_year(year: int, out_dir: Path, bbox: BBox, fetch: Fetcher, *, workers
 
     started = time.monotonic()
     days = days_in(year)
+    log.info("%d: downloading %d days", year, len(days))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         clipped = list(pool.map(lambda d: clip(fetch(d), bbox), days))
 

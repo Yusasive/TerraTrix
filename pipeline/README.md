@@ -12,8 +12,10 @@ Offline jobs that turn open climate and terrain data into indicator and score ta
 `data/` is git-ignored. Downloads resume at the first missing year; a year is written only when
 complete.
 
-A full 30-year CHIRPS run downloads about 30 GB (2.8 MB per day) and takes 1 to 2 hours on a
-typical connection with the default 8 parallel downloads.
+A full 30-year CHIRPS run downloads about 30 GB (2.8 MB per day). It is limited by bandwidth:
+about 7 hours at 10 Mbit/s, about 1 hour at 100 Mbit/s. Each year is held in memory until
+complete, so stopping mid-year loses that year's progress only. (The IRI Data Library can
+subset Nigeria server-side, but was slower: about 3 minutes per month in a test.)
 
 ## Data licences
 
