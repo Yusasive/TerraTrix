@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "TerraTrix risk scoring model: pure functions shared by pipeline, API and backtest."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "numpy>=2.3,<3",
     "pydantic>=2.9,<3",
     "pyyaml>=6.0",
+    "scipy>=1.16,<2",
 ]
 
 [build-system]

@@ -1788,16 +1788,16 @@ Freeze `model_version 1.0` inputs so the pipeline and API can be built against a
 
 ### 30.2 Deliverables
 
-| ID | Deliverable | Workstream |
-|---|---|---|
-| M0-D1 | `packages/scoring/configs/v1.0.yaml` and `calendars/v1.0.yaml`, schema-validated | B |
-| M0-D2 | Indicator functions (SPI, CDD, dry spells, onset, Sen's slope + Mann-Kendall, heat days, Rx5day) with unit tests against hand-computed fixtures | B |
-| M0-D3 | Indicators computed nationwide for drought and heat for maize (one crop end to end), with distribution plots | A + B |
-| M0-D4 | `docs/methodology.md` v0: indicators, normalization, weights, composite floor, bands, confidence, reason codes, planting buckets, limitations | B |
-| M0-D5 | Decisions on §3 items C2 (planting buckets), C3 (historical windows), C8 (season key), Q-T3, Q-T4 | PO + DS |
-| M0-D6 | Reference location list: 50 points with expected bands (`pipeline/qa/reference_locations.csv`) | B |
-| M0-D7 | Crop list confirmed with at least 2 MFIs (PRD Q1) | PO |
-| Parallel | Repo, CI (lint, unit tests), Docker Compose, API skeleton with RFC 9457 errors and health endpoint, Alembic baseline, Next.js shell with brand tokens, identity module started | C, D, E |
+| ID | Deliverable | Workstream | Status |
+|---|---|---|---|
+| M0-D1 | `packages/scoring/configs/v1.0.yaml` and `calendars/v1.0.yaml`, schema-validated | B | 🟡 Partial: `v1.0.yaml` done and schema-validated; `calendars/v1.0.yaml` to do |
+| M0-D2 | Indicator functions (SPI, CDD, dry spells, onset, Sen's slope + Mann-Kendall, heat days, Rx5day) with unit tests against hand-computed fixtures | B | ✅ Done (24 Oct 2026): `terratrix_scoring.indicators`, 27 tests |
+| M0-D3 | Indicators computed nationwide for drought and heat for maize (one crop end to end), with distribution plots | A + B | ⬜ Not started |
+| M0-D4 | `docs/methodology.md` v0: indicators, normalization, weights, composite floor, bands, confidence, reason codes, planting buckets, limitations | B | ⬜ Not started |
+| M0-D5 | Decisions on §3 items C2 (planting buckets), C3 (historical windows), C8 (season key), Q-T3, Q-T4 | PO + DS | ⬜ Not started |
+| M0-D6 | Reference location list: 50 points with expected bands (`pipeline/qa/reference_locations.csv`) | B | ⬜ Not started |
+| M0-D7 | Crop list confirmed with at least 2 MFIs (PRD Q1) | PO | ⬜ Not started |
+| Parallel | Repo, CI (lint, unit tests), Docker Compose, API skeleton with RFC 9457 errors and health endpoint, Alembic baseline, Next.js shell with brand tokens, identity module started | C, D, E | 🟡 Partial: done: repo, Docker Compose, API skeleton, Alembic baseline, Next.js shell with brand tokens; to do: CI, identity module |
 
 ### 30.3 Exit criteria
 
