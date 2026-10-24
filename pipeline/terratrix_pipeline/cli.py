@@ -1,0 +1,35 @@
+"""Command line: `tt-pipeline <stage> ...` (ARCHITECTURE §8.2 local runs)."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+from pathlib import Path
+
+from terratrix_pipeline.ingest import chirps
+from terratrix_pipeline.regions import NIGERIA
+
+
+def _years(value: str) -> range:
+    first, _, last = value.partition("-")
+    return range(int(first), int(last or first) + 1)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="tt-pipeline")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("ingest-chirps", help="Download CHIRPS daily rainfall clipped to Nigeria")
+    p.add_argument("--years", type=_years, required=True, help="e.g. 1996-2025")
+    p.add_argument("--out", type=Path, default=Path("data/raw/chirps"))
+    p.add_argument("--workers", type=int, default=8)
+
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    if args.command == "ingest-chirps":
+        chirps.ingest(args.years, args.out, NIGERIA, workers=args.workers)
+
+
+if __name__ == "__main__":
+    main()

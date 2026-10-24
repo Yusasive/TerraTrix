@@ -6,7 +6,7 @@ version = "0.0.0"
 requires-python = ">=3.12,<3.13"
 
 [tool.uv.workspace]
-members = ["packages/scoring", "apps/api"]
+members = ["packages/scoring", "apps/api", "pipeline"]
 
 [tool.uv.sources]
 terratrix-scoring = { workspace = true }
@@ -35,7 +35,7 @@ ignore = ["S101", "E501"]
 allowed-confusables = ["×", "Σ", "–"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["terratrix_scoring", "app"]
+known-first-party = ["terratrix_scoring", "terratrix_pipeline", "app"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S", "PT011"]
@@ -46,6 +46,10 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 exclude = ["migrations/"]
+
+[[tool.mypy.overrides]]
+module = ["rasterio.*"]  # ships without type hints
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
