@@ -12,7 +12,6 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from app.modules.identity.email import MemoryEmailSender
-from tests.conftest import APP_URL
 
 
 async def _signup(api: AsyncClient, outbox: MemoryEmailSender, email: str, org: str) -> None:
@@ -50,13 +49,15 @@ async def _visible(conn: AsyncConnection) -> tuple[set[str], set[str]]:
     return orgs, members
 
 
-async def test_rls_isolates_organizations(api: AsyncClient, outbox: MemoryEmailSender) -> None:
+async def test_rls_isolates_organizations(
+    api: AsyncClient, outbox: MemoryEmailSender, app_db_url: str
+) -> None:
     await _signup(api, outbox, "a@one.example", "First MFB")
     await _signup(api, outbox, "b@two.example", "Second MFB")
     user_a, org_a = await _ids(api, "a@one.example")
     user_b, org_b = await _ids(api, "b@two.example")
 
-    engine = create_async_engine(APP_URL)  # tt_app: RLS applies
+    engine = create_async_engine(app_db_url)  # tt_app: RLS applies
     try:
         async with engine.begin() as conn:
             assert await _visible(conn) == (set(), set())  # no context: fails closed
@@ -73,7 +74,9 @@ async def test_rls_isolates_organizations(api: AsyncClient, outbox: MemoryEmailS
             await _as(conn, org=org_a)
             with pytest.raises(DBAPIError, match="row-level security"):
                 await conn.execute(
-                    text("INSERT INTO tenant.memberships (org_id, user_id, role) VALUES (:o, :u, 'viewer')"),
+                    text(
+                        "INSERT INTO tenant.memberships (org_id, user_id, role) VALUES (:o, :u, 'viewer')"
+                    ),
                     {"o": org_b, "u": user_a},
                 )
             await trans.rollback()
@@ -81,15 +84,13 @@ async def test_rls_isolates_organizations(api: AsyncClient, outbox: MemoryEmailS
         await engine.dispose()
 
 
-async def test_app_role_cannot_bypass_rls(api: AsyncClient) -> None:
-    engine = create_async_engine(APP_URL)
+async def test_app_role_cannot_bypass_rls(app_db_url: str) -> None:
+    engine = create_async_engine(app_db_url)
     try:
         async with engine.connect() as conn:
             row = (
                 await conn.execute(
-                    text(
-                        "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
-                    )
+                    text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
                 )
             ).one()
             assert row == (False, False)

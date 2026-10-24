@@ -96,6 +96,12 @@ async def clean_db(db_settings: Settings) -> None:
 
 
 @pytest.fixture
+def app_db_url(migrated_db: None) -> str:
+    """Connection URL for the app role (tt_app), to check RLS directly."""
+    return APP_URL
+
+
+@pytest.fixture
 def outbox() -> MemoryEmailSender:
     return MemoryEmailSender()
 
