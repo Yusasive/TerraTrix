@@ -289,7 +289,7 @@ Freeze `model_version 1.0` inputs so the pipeline and API can be built against a
 - [x] Crop calendars validated for the 6 crops × 6 AEZs (or exceptions logged with reason code `CROP_ATYPICAL_ZONE`). (Approved at review 24 Oct 2026; sorghum south, cassava and yam north flagged atypical.)
 - [ ] Maize drought and heat indicator maps look plausible: north drier and hotter than south, known reference points in expected ranges. (Drought: met on 30 seasons, 24 Oct. Heat: waiting for the ERA5-Land download.)
 - [x] Planting bucket windows published and agreed. (Methodology §4.3; decisions §13.2, 24 Oct 2026.)
-- [ ] `v1.0.yaml` tagged `scoring-config-v1.0-rc1`. (Pending: the tag was first created on the wrong commit, 24 Oct 2026; needs re-tagging.)
+- [x] `v1.0.yaml` tagged `scoring-config-v1.0-rc1` (commit `087167e`, 24 Oct 2026).
 
 ### 7.4 Risks and fallback
 
