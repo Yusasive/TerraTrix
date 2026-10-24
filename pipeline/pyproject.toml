@@ -5,6 +5,7 @@ description = "TerraTrix offline data pipeline: ingest, indicators, scores (ARCH
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "terratrix-scoring",
+    "cdsapi>=0.7.5",
     "httpx>=0.28,<1",
     "numpy>=2.3,<3",
     "rasterio>=1.4,<2",

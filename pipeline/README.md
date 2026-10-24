@@ -21,6 +21,10 @@ subset Nigeria server-side, but was slower: about 3 minutes per month in a test.
 
 ## Data licences
 
+- ERA5-Land post-processed daily statistics (Copernicus Climate Change Service): **CC-BY 4.0**,
+  accepted on the CDS on 24 Oct 2026. Attribution required wherever the data or derived scores
+  appear: "Contains modified Copernicus Climate Change Service information [year]", citing
+  DOI 10.24381/cds.e9c9c792. Downloads need a CDS API key in `~/.cdsapirc` (never commit it).
 - CHIRPS: free to use; confirm the exact terms on the CHC website and record them in the data
   licences doc (W2). Cite Funk et al. (2015) in the methodology and API docs.
 

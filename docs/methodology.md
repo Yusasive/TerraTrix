@@ -73,7 +73,7 @@ flowchart LR
 |---|---|---|---|---|
 | Drought | CHIRPS v2.0 daily rainfall | 0.05° (~5.5 km) | 30 seasons | Primary rainfall |
 | Drought (check) | ERA5-Land total precipitation | 0.1° (~9 km) | 30 seasons | Source agreement for confidence only |
-| Heat | ERA5-Land 2 m temperature, daily max from hourly | 0.1° (~9 km) | 30 seasons | Primary temperature |
+| Heat | ERA5-Land post-processed daily statistics: 2 m temperature, daily maximum of hourly values, days in UTC+01:00 | 0.1° (~9 km) | 30 seasons | Primary temperature (CC-BY 4.0, DOI 10.24381/cds.e9c9c792) |
 | Flood | Copernicus DEM GLO-30 | 30 m | Static | Elevation, HAND, river network |
 | Flood | JRC Global Surface Water occurrence | 30 m | 1984 onward | Seasonal water nearby |
 | Flood | Sentinel-1 GRD (radar) | 10 m, processed to 30 m | Peak seasons 2016 onward | Historical inundation |
@@ -500,7 +500,7 @@ Decisions needed for the M0 freeze. "Draft" is what the code and configuration d
 | R11 | Missing days | Any missing day drops the whole season | Acceptable for CHIRPS and ERA5-Land (both near-complete over Nigeria)? |
 | R12 | Weights | Sub-score and crop weights as in §8 and §9.1 (expert priors) | Any weight the reviewer would change before pilots? |
 | R13 | Trend reasons | Shown only when significant and ranked ≥ 60 | Show any significant adverse trend regardless of rank? |
-| R14 | Heat for rainy-season crops | Maize flowers in Aug in the north and May to Jul elsewhere, when Tmax rarely exceeds 35°C | If `HEAT_DAYS` is 0 for most of Nigeria, the heat score is mostly ties. Lower the limit, use a different heat measure, or accept a weak heat signal for maize? Check on the M0-D3 maps. |
+| R14 | Heat for rainy-season crops | Maize flowers in Aug in the north and May to Jul elsewhere | **Confirmed on ERA5-Land, August 2020:** no sampled location had a day above 35°C (hottest: 33.9°C at Monguno; Kano 32.8°C; Calabar 30.3°C). With a 35°C limit, maize `HEAT_DAYS` would be 0 almost everywhere and the heat score would carry no information. Lower the limit (e.g. 32 to 33°C), use a degree-day or mean-Tmax measure, or accept no heat signal for maize? |
 | R15 | Zone map method | Rainfall-only LGP (2.5 mm/day threshold, +20 days carryover, standard LGP bands); 42/50 reference points in the expected calendar group | Accept as provisional for M0? Is replacing it with ERA5 PET (Hargreaves) the right fix, or should we use a published AEZ map? |
 | R16 | `DRT_FREQ` carries little spatial signal | Share of seasons with SPI ≤ −1, SPI fitted per pixel; weight 0.30 | SPI compares each place with its own normal, so about 16% of seasons fall at or below −1 almost everywhere. A 10-season preview map is spatial noise between 0.1 and 0.3. Use an absolute measure instead (e.g. share of seasons below the crop's water need), fit SPI on a national or zone baseline, or move the weight to `RAIN_SEASON` and `DRY_SPELLS`? |
 | R17 | Steps at zone-group boundaries | Each zone group has its own planting dates, so windows change abruptly at group edges | Season rainfall jumps visibly at about 6 to 7°N and 9°N in the preview. Acceptable (it reflects real calendars), or blend the windows across a transition band? |
