@@ -109,6 +109,18 @@ def spi(totals: npt.ArrayLike) -> FloatArray:
     return np.asarray(np.where(valid & fit_ok[..., None], z, np.nan), dtype=np.float64)
 
 
+def spi_pooled(totals: npt.ArrayLike) -> FloatArray:
+    """SPI with a single gamma fit on every value given (all pixels and seasons).
+
+    Passed every cropland pixel of a run, this is the national baseline used for
+    DRT_FREQ (decision R16): a drought season is one that is dry by national
+    standards for that crop and window, not by the pixel's own normal, which made
+    about 16% of seasons "drought" everywhere.
+    """
+    x = as_float(totals)
+    return np.asarray(spi(x.reshape(1, -1)).reshape(x.shape), dtype=np.float64)
+
+
 def share_at_or_below(values: npt.ArrayLike, threshold: float) -> FloatArray:
     """Share of non-NaN seasons with value <= threshold (DRT_FREQ when applied to SPI)."""
     v = as_float(values)
@@ -197,6 +209,8 @@ def aggregate_rainfall(
     """Indicators over a historical window from per-season values, (..., seasons) -> (...).
 
     `seasons` holds the `season_values` keys stacked along the last axis, oldest first.
+    DRT_FREQ uses one SPI baseline fitted on all the series given together, so pass the
+    whole national population of pixels in one call.
     `onsets` is (..., seasons) from `onset_day`, when onset is computed.
     Returns (values by indicator code, trend p-values by indicator code).
     """
@@ -204,7 +218,7 @@ def aggregate_rainfall(
     rain_trend = trend(totals)
     values: dict[str, FloatArray] = {
         "RAIN_SEASON": nanmean(totals),
-        "DRT_FREQ": share_at_or_below(spi(totals), DROUGHT_SPI),
+        "DRT_FREQ": share_at_or_below(spi_pooled(totals), DROUGHT_SPI),
         "CDD_MAX": nanmean(as_float(seasons["max_dry_run"])),
         "DRY_SPELLS": nanmean(as_float(seasons["dry_spells"])),
         "RAIN_TREND": rain_trend.slope,

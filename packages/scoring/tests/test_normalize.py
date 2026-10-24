@@ -19,11 +19,24 @@ def test_inverted() -> None:
     assert percentile_from_quantiles(20.0, LINEAR, inverted=True) == pytest.approx(80.0)
 
 
-def test_plateau_maps_to_middle() -> None:
-    # 41% of farmland (q[0]..q[40]) has value 0, e.g. never inundated.
+def test_plateau_at_minimum_ranks_lowest() -> None:
+    # 41% of farmland (q[0]..q[40]) has value 0, e.g. never inundated or no heat days.
     q = [0.0] * 41 + [float(k) for k in range(1, 61)]
-    assert percentile_from_quantiles(0.0, q) == pytest.approx(20.0)
+    assert percentile_from_quantiles(0.0, q) == 0.0
     assert percentile_from_quantiles(0.5, q) == pytest.approx(40.5)
+    # Inverted (higher raw value is safer): the minimum is the riskiest value.
+    assert percentile_from_quantiles(0.0, q, inverted=True) == 100.0
+
+
+def test_plateau_at_maximum_ranks_highest() -> None:
+    q = [float(k) for k in range(81)] + [80.0] * 20
+    assert percentile_from_quantiles(80.0, q) == 100.0
+    assert percentile_from_quantiles(80.0, q, inverted=True) == 0.0
+
+
+def test_interior_plateau_maps_to_middle() -> None:
+    q = [float(k) for k in range(40)] + [40.0] * 21 + [float(k) for k in range(41, 81)]
+    assert percentile_from_quantiles(40.0, q) == pytest.approx(50.0)
 
 
 def test_validate_quantiles() -> None:

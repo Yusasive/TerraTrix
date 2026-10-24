@@ -277,19 +277,19 @@ Freeze `model_version 1.0` inputs so the pipeline and API can be built against a
 | M0-D1 | `packages/scoring/configs/v1.0.yaml` and `calendars/v1.0.yaml`, schema-validated | B | ✅ Done (24 Oct 2026): both files schema-validated; calendar values are a draft awaiting agronomist review (exit criteria) |
 | M0-D2 | Indicator functions (SPI, CDD, dry spells, onset, Sen's slope + Mann-Kendall, heat days, Rx5day) with unit tests against hand-computed fixtures | B | ✅ Done (24 Oct 2026): `terratrix_scoring.indicators`, 27 tests |
 | M0-D3 | Indicators computed nationwide for drought and heat for maize (one crop end to end), with distribution plots | A + B | 🟡 In progress: drought half done (24 Oct): CHIRPS 1996–2025, provisional AEZ map, 30-season maize drought indicator maps and distributions; north drier than south confirmed. To do: ERA5-Land Tmax download, heat indicator maps |
-| M0-D4 | `docs/methodology.md` v0: indicators, normalization, weights, composite floor, bands, confidence, reason codes, planting buckets, limitations | B | ✅ Done (24 Oct 2026): `docs/methodology.md` v0 draft, awaiting external review |
-| M0-D5 | Decisions on ARCHITECTURE §3 items C2 (planting buckets), C3 (historical windows), C8 (season key), Q-T3, Q-T4 | PO + DS | 🟡 Partial: questions and drafts listed in `docs/methodology.md` §13.2; decisions pending |
+| M0-D4 | `docs/methodology.md` v0: indicators, normalization, weights, composite floor, bands, confidence, reason codes, planting buckets, limitations | B | ✅ Done (24 Oct 2026): `docs/methodology.md`; external review approved, decisions in §13 |
+| M0-D5 | Decisions on ARCHITECTURE §3 items C2 (planting buckets), C3 (historical windows), C8 (season key), Q-T3, Q-T4 | PO + DS | ✅ Done (24 Oct 2026): decisions recorded in `docs/methodology.md` §13 (30-year window only; maize SECOND kept; national SPI baseline; tie rule) |
 | M0-D6 | Reference location list: 50 points with expected bands (`pipeline/qa/reference_locations.csv`) | B | 🟡 Draft (24 Oct 2026): 50 points in `pipeline/qa/reference_locations.csv`; flood coordinates and expectations to verify (see `pipeline/qa/README.md`) |
-| M0-D7 | Crop list confirmed with at least 2 MFIs (PRD Q1) | PO | ⬜ Not started |
+| M0-D7 | Crop list confirmed with at least 2 MFIs (PRD Q1) | PO | 🟡 Provisional (24 Oct 2026): six crops kept; confirmation from 2 MFIs outstanding |
 | Parallel | Repo, CI (lint, unit tests), Docker Compose, API skeleton with RFC 9457 errors and health endpoint, Alembic baseline, Next.js shell with brand tokens, identity module started | C, D, E | 🟡 Partial: done: repo, CI (lint, types, tests, audits, migrations; 24 Oct), Docker Compose, API skeleton, Alembic baseline, Next.js shell with brand tokens; to do: identity module |
 
 ### 7.3 Exit criteria
 
-- [ ] External reviewer has reviewed M0-D1 to D4 and either approved or listed changes, all resolved or logged as v1.1 candidates.
-- [ ] Crop calendars validated for the 6 crops × 6 AEZs (or exceptions logged with reason code `CROP_ATYPICAL_ZONE`).
-- [ ] Maize drought and heat indicator maps look plausible: north drier and hotter than south, known reference points in expected ranges.
-- [ ] Planting bucket windows published and agreed.
-- [ ] `v1.0.yaml` tagged `scoring-config-v1.0-rc1`.
+- [x] External reviewer has reviewed M0-D1 to D4 and either approved or listed changes, all resolved or logged as v1.1 candidates. (Approval reported 24 Oct 2026; decisions in methodology §13.)
+- [x] Crop calendars validated for the 6 crops × 6 AEZs (or exceptions logged with reason code `CROP_ATYPICAL_ZONE`). (Approved at review 24 Oct 2026; sorghum south, cassava and yam north flagged atypical.)
+- [ ] Maize drought and heat indicator maps look plausible: north drier and hotter than south, known reference points in expected ranges. (Drought: met on 30 seasons, 24 Oct. Heat: waiting for the ERA5-Land download.)
+- [x] Planting bucket windows published and agreed. (Methodology §4.3; decisions §13.2, 24 Oct 2026.)
+- [ ] `v1.0.yaml` tagged `scoring-config-v1.0-rc1`. (Pending: the tag was first created on the wrong commit, 24 Oct 2026; needs re-tagging.)
 
 ### 7.4 Risks and fallback
 

@@ -1,9 +1,9 @@
 # TerraTrix crop calendars, calendar_version 1.0 (TRD Appendix B, ARCHITECTURE §7.3, ADR-004).
 #
-# DRAFT FOR M0 REVIEW. Windows follow Appendix B, which is based on general Nigerian
-# agronomic calendars (FAO GIEWS). They must be validated by an agronomist and the
-# pilot MFIs' field teams before M0 sign-off. Values marked "REVIEW" are not in
-# Appendix B and were chosen for this draft.
+# Accepted at M0 review (24 Oct 2026, methodology §13). Windows follow Appendix B
+# (general Nigerian agronomic calendars, FAO GIEWS). Values marked "REVIEW" are not in
+# Appendix B; each was decided at review (see the R-number in methodology §13).
+# Pilot MFIs' field teams may still refine dates in v1.1.
 #
 # Conventions
 # - Dates are "MM-DD" in the planting year. A season may run into the next year (cassava).

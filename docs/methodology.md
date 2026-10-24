@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | **v0 draft for M0 review** (methodology freeze, Fri 13 Nov 2026) |
+| Status | **v1.0 release candidate**: external review approved and open items decided (24 Oct 2026, §13). Frozen at M0 (Fri 13 Nov 2026) |
 | Model version | `1.0` ([`configs/v1.0.yaml`](../packages/scoring/configs/v1.0.yaml)) |
 | Calendar version | `1.0` ([`configs/calendars/v1.0.yaml`](../packages/scoring/configs/calendars/v1.0.yaml)) |
 | Code | [`packages/scoring/terratrix_scoring`](../packages/scoring/terratrix_scoring) |
@@ -16,8 +16,8 @@ reviewer (agronomist or climate scientist) and for the TerraTrix data science te
 Every number below is read from the configuration files or the code linked above. Where this
 document and the code disagree, the code is what runs and the disagreement is a bug.
 
-**For the reviewer:** items that need a decision are collected in [§13 Review items](#13-review-items).
-In the text they are marked **[R*n*]**.
+Review items raised during M0 are marked **[R*n*]** in the text. Each one's decision is recorded in
+[§13 Review items and decisions](#13-review-items-and-decisions).
 
 ---
 
@@ -35,7 +35,7 @@ In the text they are marked **[R*n*]**.
 10. [Confidence](#10-confidence)
 11. [Reason codes](#11-reason-codes)
 12. [Versioning, reproducibility and limitations](#12-versioning-reproducibility-and-limitations)
-13. [Review items](#13-review-items)
+13. [Review items and decisions](#13-review-items-and-decisions)
 14. [References](#14-references)
 
 ---
@@ -90,8 +90,8 @@ Agro-ecological zones (AEZ) are derived from CHIRPS rainfall (§4.1) and attache
   per H3 cell would only repeat the same values and suggest false precision.
 - **Flood** is assessed at the requested point at 30 m (§6). A cell-level flood score exists as
   a fallback.
-- **Combinations precomputed:** 6 crops × 3 to 4 planting buckets × 3 historical windows
-  (10, 20 or 30 years). The API looks scores up; nothing is computed from raw data at request time.
+- **Combinations precomputed:** 6 crops × 3 to 4 planting buckets × 1 historical window of
+  30 years (10 and 20-year windows can be added by M2 if pilots ask; decision C3). The API looks scores up; nothing is computed from raw data at request time.
 - **Season grain:** one value per crop growing season per year. A 30-year window means 30 seasons.
 
 ## 4. Crop calendars and planting buckets
@@ -203,14 +203,14 @@ Implemented in [`indicators/rainfall.py`](../packages/scoring/terratrix_scoring/
 against hand-worked examples in [`tests/test_indicators.py`](../packages/scoring/tests/test_indicators.py).
 
 Each indicator is first computed **per season** over that season's window, then summarized over
-the 10, 20 or 30 seasons of the historical window.
+the 30 seasons of the historical window.
 
 ### 5.1 Drought (CHIRPS daily rainfall, growing window)
 
 | Code | Name | Per season | Over the historical window | Direction |
 |---|---|---|---|---|
 | `RAIN_SEASON` | Seasonal rainfall | Total rainfall in the window (mm) | Mean | Higher = safer (inverted) |
-| `DRT_FREQ` | Drought season frequency | SPI of the season's total (§5.4) | Share of seasons with SPI ≤ −1.0 | Higher = riskier |
+| `DRT_FREQ` | Drought season frequency | SPI of the season's total against the **national** baseline (§5.4) | Share of seasons with SPI ≤ −1.0 | Higher = riskier |
 | `CDD_MAX` | Longest dry run | Longest run of consecutive days < 1 mm | Mean | Higher = riskier |
 | `DRY_SPELLS` | Dry spells | Number of runs of ≥ 7 consecutive days < 1 mm | Mean | Higher = riskier |
 | `ONSET_SD` | Onset variability | Onset day (§4.4) | Sample standard deviation (days) | Higher = riskier |
@@ -244,16 +244,19 @@ Details:
 
 SPI follows McKee et al. (1993), applied to each season's rainfall total:
 
-1. Fit a **gamma distribution** to the seasons with rain in the historical window, using Thom's
+1. Fit a **gamma distribution** to the season totals with rain, using Thom's
    (1958) maximum-likelihood approximation:
    A = ln(mean) − mean(ln *x*); shape α = (1 + √(1 + 4A/3)) / 4A; scale β = mean / α.
 2. Seasons with zero rain are handled with the mixed distribution
    H(*x*) = *q* + (1 − *q*) G(*x*), where *q* is the share of seasons with no rain.
 3. SPI = Φ⁻¹(H(*x*)), the standard normal value with the same probability, limited to ±3.09.
 
-The fit is on the same seasons being scored (the 10, 20 or 30-year window). SPI is not computed
-(the season counts as missing) when fewer than **10 seasons** have rain or all totals are equal
-**[R10]**. This matters in the Sahel with a 10-year window.
+**Baseline (decision R16).** For `DRT_FREQ` the gamma distribution is fitted **once on all
+pixels and seasons together** (per crop, planting bucket and historical window), so a drought
+season is one that is dry by national standards. A per-pixel fit measures each place against its
+own normal and made about 16% of seasons "drought" everywhere: on the 30-season maize run it gave
+`DRT_FREQ` of 0.10 to 0.23 with no north–south pattern. SPI is not computed (the season counts as
+missing) when fewer than **10 seasons** have rain or all totals are equal **[R10]**.
 
 The code's SPI values match an independent gamma-then-normal calculation with `scipy.stats` to
 within 10⁻⁹, and SPI is approximately standard normal on simulated gamma rainfall.
@@ -305,15 +308,18 @@ Each indicator is converted to a **national percentile rank** from 0 to 100
 ([`normalize.py`](../packages/scoring/terratrix_scoring/normalize.py)).
 
 - **Comparison population:** all Nigerian cells with cropland fraction ≥ 5% (ESA WorldCover),
-  separately for each crop, planting bucket and historical window. Cells with less cropland are
+  separately for each crop and planting bucket (30-year window). Cells with less cropland are
   scored but not used as the reference.
 - The pipeline stores, per indicator, the **101 percentiles** (0th to 100th) of that population.
   A value's rank is found by linear interpolation between them, so a value halfway between the
   40th and 41st percentile values ranks 40.5.
 - **Inverted** indicators (`RAIN_SEASON`, `RAIN_TREND`, `HAND`, `DIST_RIVER`) use 100 − rank,
   so a higher number always means higher risk.
-- **Ties:** when many locations share one value (for example `INUND_FREQ` = 0 for 40% of
-  farmland), that value ranks in the **middle** of the tied range (about 20, not 0 or 40).
+- **Ties:** when many locations share one value, that value ranks in the **middle** of the tied
+  range, except at the ends of the distribution: a value shared at the **minimum** ranks **0** and
+  one shared at the **maximum** ranks **100** (decision R18). Zero-inflated hazards (never flooded,
+  no heat days at flowering) are the least exposed farmland and must not rank as moderate: with the
+  middle rule, the 83% of pixels with zero maize heat days would all have ranked about 41.
 - Values below the 0th or above the 100th percentile rank 0 or 100.
 
 ## 8. Hazard sub-scores
@@ -481,39 +487,48 @@ the baseline score** described in this document.
 6. **Relative, not absolute.** A score ranks a location against Nigerian farmland. It is not a
    probability of crop failure or loan default; that link is tested in the backtest (M4).
 
-## 13. Review items
+## 13. Review items and decisions
 
-Decisions needed for the M0 freeze. "Draft" is what the code and configuration do today.
+On 24 Oct 2026 the product owner reported that the external reviewer approved this methodology,
+and asked for every open item to be settled with the recommended option. Those decisions are
+below; "Code" says whether the configuration or code changed. Decisions marked *revisit* are
+re-examined with pilot outcomes for v1.1 (TRD §24.5).
 
-### 13.1 For the external reviewer (methodology)
+### 13.1 Methodology (external review)
 
-| # | Topic | Draft | Question |
-|---|---|---|---|
-| R1 | Onset search window | South from 1 Mar, middle belt from **1 Apr**, north from 1 May; 92 days each | Is 1 Apr right for the middle belt (Appendix B gives only south and north)? Is 92 days long enough? |
-| R2 | Sensitive stages not in Appendix B | Rice 85 to 105, sorghum 65 to 85, cowpea 35 to 65 days after planting | Do these match common varieties grown by pilot farmers? |
-| R3 | Cassava drought window | First 180 days only, not the full 9 to 12 months | Is establishment and early bulking the right window? |
-| R6 | Onset look-ahead | No 10-day dry spell in days *d*+3 to *d*+32 | Should the 30 days start at *d* or after the 3-day period? |
-| R7 | Onset shift limit | Windows move with onset by at most ±30 days | Is ±30 days right? Should EARLY and LATE move too? |
-| R8 | Years with no onset | Left out of `ONSET_SD` | Should they count as very late onsets (higher risk) instead? |
-| R9 | Heat day threshold | Strictly above the limit (> 35°C, not ≥) | Confirm. |
-| R10 | SPI fit | Thom gamma fit on the same 10 to 30 seasons; needs ≥ 10 wet seasons | Fit on a fixed 30-year baseline for all windows instead? Minimum sample? |
-| R11 | Missing days | Any missing day drops the whole season | Acceptable for CHIRPS and ERA5-Land (both near-complete over Nigeria)? |
-| R12 | Weights | Sub-score and crop weights as in §8 and §9.1 (expert priors) | Any weight the reviewer would change before pilots? |
-| R13 | Trend reasons | Shown only when significant and ranked ≥ 60 | Show any significant adverse trend regardless of rank? |
-| R14 | Heat for rainy-season crops | Maize flowers in Aug in the north and May to Jul elsewhere | **Checked on ERA5-Land 2020 with real onset-anchored flowering windows:** 83% of land pixels had no flowering day above 35°C. Heat days appear mainly in the far north-east above about 13°N (late onsets push flowering into hotter September), plus patches at zone-group edges (see R17). Mean flowering Tmax: median 29.9°C, 95th percentile 33.7°C. With a 33°C limit, 39% of pixels have heat days. The maize heat score would be zero-inflated and mostly separate the far north-east from everything else. To be confirmed on 30 seasons. Lower the limit (e.g. 32 to 33°C), use a degree-day or mean-Tmax measure, or accept no heat signal for maize? |
-| R15 | Zone map method | Rainfall-only LGP (2.5 mm/day threshold, +20 days carryover, standard LGP bands); 42/50 reference points in the expected calendar group | Accept as provisional for M0? Is replacing it with ERA5 PET (Hargreaves) the right fix, or should we use a published AEZ map? |
-| R16 | `DRT_FREQ` carries little spatial signal | Share of seasons with SPI ≤ −1, SPI fitted per pixel; weight 0.30 | SPI compares each place with its own normal, so about 16% of seasons fall at or below −1 almost everywhere. **Confirmed on the full 30-season maize run (1996–2025):** `DRT_FREQ` takes only 10 distinct values, 0.10 to 0.23 (5th to 95th percentile), with no north–south pattern (Sokoto 0.13, Calabar 0.17), while `CDD_MAX` ranges 4 to 27 days and `DRY_SPELLS` 0.1 to 2.1 per season. Use an absolute measure instead (e.g. share of seasons below the crop's water need), fit SPI on a national or zone baseline, or move the weight to `RAIN_SEASON` and `DRY_SPELLS`? |
-| R17 | Steps at zone-group boundaries | Each zone group has its own planting dates, so windows change abruptly at group edges | Season rainfall jumps visibly at about 6 to 7°N and 9°N in the preview. Acceptable (it reflects real calendars), or blend the windows across a transition band? |
+| # | Topic | Decision | Reason | Code |
+|---|---|---|---|---|
+| R1 | Onset search window | South from 1 Mar, middle belt from 1 Apr, north from 1 May; 92 days each | Middle belt sits between the two Appendix B dates. In the 30-season maize run an onset was found in 98% of seasons; 95% of onsets came within 75 days and 1.8% in the last 10 days of the search | No change |
+| R2 | Sensitive stages | Rice 85 to 105, sorghum 65 to 85, cowpea 35 to 65 days after planting | Typical flowering of common improved varieties | No change |
+| R3 | Cassava drought window | First 180 days | Establishment and early bulking are the drought-sensitive period; the full cycle would count the dry season as drought | No change |
+| R6 | Onset look-ahead | Days *d*+3 to *d*+32 | Checks the 30 days after the qualifying rain, as the rule intends | No change |
+| R7 | Onset shift | ±30 days; EARLY, MAIN and LATE move together | Keeps bucket spacing; limits the effect of false or very late onsets | No change |
+| R8 | Years with no onset | Left out of `ONSET_SD`; the share of seasons with an onset is published alongside | Counting them as late onsets would need an arbitrary date | No change |
+| R9 | Heat day threshold | Strictly above the limit | Matches "above 35 °C" in Appendix B | No change |
+| R10 | SPI fit | Superseded by R16: one national fit on 30 seasons; at least 10 wet seasons | See R16 | Changed (R16) |
+| R11 | Missing days | A season with any missing day is dropped | CHIRPS and ERA5-Land are complete over Nigerian land; this only removes edge cases | No change |
+| R12 | Weights | Expert priors as in §8 and §9.1 | No outcome data yet; refit for v1.1 (*revisit*) | No change |
+| R13 | Trend reasons | Significant and ranked ≥ 60 | Avoids flagging trivially small trends | No change |
+| R14 | Maize heat limit | Keep the agronomic limit of 35 °C; farmland with no heat days ranks lowest (R18) | 35 °C is the established pollen-damage limit for maize; lowering it to fit the data would describe a different hazard. With R18, the 83% of land with no flowering heat days scores Low heat instead of about 41. Confirm on the 30-season run (*revisit*) | Changed (R18) |
+| R15 | Zone map | Rainfall-only LGP accepted as provisional; replace with ERA5-Land PET (Hargreaves) in M1 | 42/50 reference points in the expected calendar group; temperature data now available | No change yet |
+| R16 | `DRT_FREQ` signal | SPI fitted once on all pixels and seasons (national baseline) | Measures drought by national standards. The per-pixel fit gave about 16% everywhere. **Result on the 30-season maize run:** 0 in the south and middle belt (Calabar, Benin City, Minna, Kano), 0.17 Sokoto, 0.73 Monguno, 0.97 Gashua; over half of pixels are 0. It now tracks mean dryness, overlapping with `RAIN_SEASON` (together 40% of drought); check that weighting in the v1.1 refit (*revisit*) | **Changed** |
+| R17 | Steps at zone-group edges | Accepted | They reflect real calendar differences; blending windows would invent calendars (*revisit*) | No change |
+| R18 | Ties at the ends of the distribution | A value shared at the minimum ranks 0, at the maximum 100; interior ties keep the middle rank | Found while checking R14: zero-inflated hazards must rank as least exposed, not moderate. Also applies to `INUND_FREQ` (never flooded ranks 0, previously about 20) | **Changed** |
 
-### 13.2 For the product owner (M0-D5)
+### 13.2 Product (M0-D5)
 
-| # | Topic | Draft | Decision needed |
-|---|---|---|---|
-| R4 | Second season (Q-T4) | Calendar includes a **southern maize SECOND** season (15 Aug, 100 days) | Architecture suggested "second season for cowpea only". Keep maize SECOND or remove it? |
-| R5 | Cowpea in the south | The Aug to Oct crop is cowpea's **MAIN** bucket | Architecture C2 called it SECOND. Which label should the API show? |
-| C2 | Planting buckets | EARLY, MAIN, LATE a month apart (+ SECOND); requests within 30 days of a bucket | Confirm. |
-| C3 / Q-T3 | Historical windows | 10, 20 and 30 years computed | Only 30 at M1, add 10 and 20 by M2 if pilots ask? |
-| C8 | Season key for billing | (crop, agricultural year, planting bucket); year = calendar year of `season_start` | Confirm. |
+| # | Topic | Decision | Reason | Code |
+|---|---|---|---|---|
+| R4 | Second season | Keep the southern maize SECOND season (15 Aug, 100 days) | Second-season maize is common in the bimodal south and lenders finance it; it adds one bucket for one zone group. The architecture's "cowpea only" suggestion (Q-T4) would reject these requests | No change |
+| R5 | Cowpea in the south | The Aug to Oct crop is the MAIN bucket | It is cowpea's main season there; the API shows the bucket actually used | No change |
+| C2 | Planting buckets | EARLY, MAIN, LATE a month apart, plus SECOND; requests within 30 days of a bucket | As designed (ADR-004) | No change |
+| C3 / Q-T3 | Historical windows | **30 years only** in MVP; 10 and 20 by M2 if pilots ask | One set of percentile tables instead of three | **Changed** (`historical_years_allowed: [30]`) |
+| C8 | Season key for billing | (crop, agricultural year, planting bucket); year = calendar year of `season_start` | As designed | No change |
+
+### 13.3 Crop list (M0-D7)
+
+The six crops (maize, rice, sorghum, cassava, yam, cowpea) are kept **provisionally**. Confirmation
+from at least two pilot MFIs is still outstanding.
 
 ## 14. References
 

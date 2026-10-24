@@ -263,6 +263,8 @@ def test_vectorized_over_pixels_matches_single_pixel() -> None:
     for px in range(4):
         alone, p_alone = rainfall_indicators(block[px])
         for code, value in alone.items():
+            if code == "DRT_FREQ":  # national baseline: depends on the other pixels
+                continue
             assert together[code][px] == pytest.approx(value, nan_ok=True), code
         assert p_together["RAIN_TREND"][px] == pytest.approx(p_alone["RAIN_TREND"])
 
@@ -301,3 +303,20 @@ def test_season_values_and_aggregate_match_one_shot() -> None:
     one_shot, p_one = rainfall_indicators(p)
     assert values == pytest.approx(one_shot)
     assert pvals == pytest.approx(p_one)
+
+
+def test_drought_frequency_uses_national_baseline() -> None:
+    # Two pixels with the same year-to-year variability; one has half the rain.
+    rng = np.random.default_rng(5)
+    wet = rng.gamma(8.0, 100.0, 30)
+    totals = np.stack([wet, wet * 0.5])
+    seasons = {"total": totals, "max_dry_run": totals, "dry_spells": totals, "max_5day": totals}
+    from terratrix_scoring.indicators import aggregate_rainfall, spi
+
+    values, _ = aggregate_rainfall(seasons)
+    # The pooled driest ~16% of seasons fall almost all on the dry pixel (~32% of its seasons).
+    assert values["DRT_FREQ"][1] > 0.25
+    assert values["DRT_FREQ"][0] < 0.05
+    # Against their own normal (per-pixel SPI) they would look identical.
+    own = [share_at_or_below(spi(t), -1.0) for t in totals]
+    assert own[0] == pytest.approx(own[1])

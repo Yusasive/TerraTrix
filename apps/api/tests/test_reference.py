@@ -41,4 +41,4 @@ async def test_crops(client: AsyncClient) -> None:
 async def test_coverage(client: AsyncClient) -> None:
     body = (await client.get("/api/v1/coverage")).json()
     assert body["countries"] == ["NG"]
-    assert body["historical_years_allowed"] == [10, 20, 30]
+    assert body["historical_years_allowed"] == [30]

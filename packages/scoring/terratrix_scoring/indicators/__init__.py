@@ -20,6 +20,7 @@ from terratrix_scoring.indicators.rainfall import (
     seasonal_total,
     share_at_or_below,
     spi,
+    spi_pooled,
 )
 from terratrix_scoring.indicators.trend import Trend, mann_kendall_p, sens_slope, trend
 
@@ -41,5 +42,6 @@ __all__ = [
     "sens_slope",
     "share_at_or_below",
     "spi",
+    "spi_pooled",
     "trend",
 ]

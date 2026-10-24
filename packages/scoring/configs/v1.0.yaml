@@ -64,7 +64,8 @@ reasons:
   min_percentile: 60
   per_hazard: 3
 
-historical_years_allowed: [10, 20, 30]
+# 30 years only in MVP; 10 and 20 can be added by M2 if pilots ask (decision C3/Q-T3, 24 Oct 2026).
+historical_years_allowed: [30]
 
 # Crop windows, planting buckets and sensitive stages: configs/calendars/v1.0.yaml.
 calendar_version: "1.0"

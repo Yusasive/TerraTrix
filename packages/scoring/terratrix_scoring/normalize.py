@@ -32,9 +32,11 @@ def percentile_from_quantiles(
     Higher output always means higher risk: set `inverted=True` for indicators
     where a larger raw value is safer (e.g. HAND, distance to river).
 
-    Plateaus (several quantiles equal, common for zero-inflated indicators such as
-    INUND_FREQ) map to the middle of the plateau, so a value of 0 shared by 40% of
-    farmland ranks at about 20 rather than at 0 or 40.
+    Plateaus (several quantiles equal) map to the middle of the plateau, except at
+    the ends of the distribution: a plateau at the minimum ranks 0 and one at the
+    maximum ranks 100. Zero-inflated hazards (never flooded, no heat days) are the
+    least exposed farmland and must rank lowest, not at the middle of the zeros
+    (decision R14/R18, 24 Oct 2026).
     """
     if math.isnan(value):
         raise ValueError("value is NaN")
@@ -43,9 +45,11 @@ def percentile_from_quantiles(
 
     if lo == len(quantiles):  # above every quantile
         pct = 100.0
-    elif hi == 0:  # below every quantile
+    elif hi == 0 or lo == 0:  # below every quantile, or equal to the minimum: least exposed
         pct = 0.0
-    elif lo != hi:  # equals one or more quantiles: middle of the plateau
+    elif hi == len(quantiles):  # equals the maximum: most exposed
+        pct = 100.0
+    elif lo != hi:  # equals one or more interior quantiles: middle of the plateau
         pct = (lo + hi - 1) / 2
     else:  # strictly between q[lo-1] and q[lo]
         q0, q1 = quantiles[lo - 1], quantiles[lo]
