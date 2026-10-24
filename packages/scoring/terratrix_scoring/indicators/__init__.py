@@ -9,12 +9,14 @@ indicators and never needs these functions at request time.
 
 from terratrix_scoring.indicators.heat import heat_indicators, hot_days
 from terratrix_scoring.indicators.rainfall import (
+    aggregate_rainfall,
     dry_spell_count,
     max_dry_run,
     max_n_day_total,
     onset_day,
     onset_sd,
     rainfall_indicators,
+    season_values,
     seasonal_total,
     share_at_or_below,
     spi,
@@ -23,6 +25,7 @@ from terratrix_scoring.indicators.trend import Trend, mann_kendall_p, sens_slope
 
 __all__ = [
     "Trend",
+    "aggregate_rainfall",
     "dry_spell_count",
     "heat_indicators",
     "hot_days",
@@ -32,6 +35,7 @@ __all__ = [
     "onset_day",
     "onset_sd",
     "rainfall_indicators",
+    "season_values",
     "seasonal_total",
     "sens_slope",
     "share_at_or_below",

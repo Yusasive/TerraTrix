@@ -265,3 +265,39 @@ def test_vectorized_over_pixels_matches_single_pixel() -> None:
         for code, value in alone.items():
             assert together[code][px] == pytest.approx(value, nan_ok=True), code
         assert p_together["RAIN_TREND"][px] == pytest.approx(p_alone["RAIN_TREND"])
+
+
+def _onset_bruteforce(p: list[float], search_days: int) -> float:
+    """Appendix B rule written as a plain loop over candidate days."""
+    for d in range(search_days):
+        if sum(p[d : d + 3]) < 20:
+            continue
+        run = longest = 0
+        for v in p[d + 3 : d + 33]:
+            run = run + 1 if v < 1 else 0
+            longest = max(longest, run)
+        if longest < 10:
+            return float(d)
+    return NAN
+
+
+# Days are mostly dry with occasional showers and storms, so all branches of the rule occur.
+rain_day = st.sampled_from([0.0, 0.0, 0.0, 0.0, 0.5, 2.0, 8.0, 25.0])
+
+
+@settings(max_examples=300)
+@given(st.lists(rain_day, min_size=50, max_size=50))
+def test_onset_matches_bruteforce(p: list[float]) -> None:
+    got = onset_day(p, search_days=18)  # needs 18 + 3 + 30 - 1 = 50 days
+    assert got == pytest.approx(_onset_bruteforce(p, 18), nan_ok=True)
+
+
+def test_season_values_and_aggregate_match_one_shot() -> None:
+    from terratrix_scoring.indicators import aggregate_rainfall, season_values
+
+    p = _fake_precip(np.random.default_rng(3))
+    per_season = season_values(p)  # (seasons,) per key
+    values, pvals = aggregate_rainfall(per_season)
+    one_shot, p_one = rainfall_indicators(p)
+    assert values == pytest.approx(one_shot)
+    assert pvals == pytest.approx(p_one)

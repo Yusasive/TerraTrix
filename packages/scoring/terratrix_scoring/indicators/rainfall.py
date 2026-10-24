@@ -10,6 +10,8 @@ aggregates over seasons ignore NaN seasons (completeness feeds confidence).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 import numpy.typing as npt
 from numpy.lib.stride_tricks import sliding_window_view
@@ -142,11 +144,20 @@ def onset_day(
     p = p[..., :need]
 
     rain = sliding_window_view(p, rain_days, axis=-1)[..., :search_days, :].sum(axis=-1)
-    dry = sliding_window_view(p < dry_mm, lookahead_days, axis=-1)[
-        ..., rain_days : rain_days + search_days, :
-    ]
-    longest_dry = run_lengths(np.ascontiguousarray(dry)).max(axis=-1)
-    ok = (rain >= rain_mm) & (longest_dry < max_dry_days)
+
+    # A look-ahead window [a, a + L) contains a dry spell of k days exactly when some day j
+    # in [a + k - 1, a + L - 1] ends a dry run of at least k days. Counting those days with
+    # a cumulative sum avoids materializing one window per candidate day.
+    k = max_dry_days
+    spell_end = run_lengths(p < dry_mm) >= k
+    csum = np.concatenate(
+        [np.zeros((*p.shape[:-1], 1), dtype=np.int64), np.cumsum(spell_end, axis=-1)], axis=-1
+    )
+    first_day = np.arange(search_days) + rain_days  # look-ahead start for each candidate
+    lo = first_day + k - 1
+    hi = first_day + lookahead_days  # exclusive
+    spells = np.where(lo < hi, csum[..., np.minimum(hi, need)] - csum[..., np.minimum(lo, hi)], 0)
+    ok = (rain >= rain_mm) & (spells == 0)
 
     first = ok.argmax(axis=-1).astype(np.float64)
     return np.asarray(np.where(ok.any(axis=-1) & complete(p), first, np.nan), dtype=np.float64)
@@ -165,6 +176,45 @@ def onset_sd(onsets: npt.ArrayLike) -> FloatArray:
     return np.asarray(np.where(n >= 2, sd, np.nan), dtype=np.float64)
 
 
+def season_values(precip: npt.ArrayLike) -> dict[str, FloatArray]:
+    """Per-season values for one growing window, (..., days) -> (...).
+
+    Keys: total, max_dry_run, dry_spells, max_5day. A season with any missing day is NaN.
+    """
+    p = as_float(precip)
+    full = complete(p)
+    return {
+        "total": np.where(full, seasonal_total(p), np.nan),
+        "max_dry_run": max_dry_run(p),
+        "dry_spells": dry_spell_count(p),
+        "max_5day": np.where(full, max_n_day_total(p), np.nan),
+    }
+
+
+def aggregate_rainfall(
+    seasons: Mapping[str, npt.ArrayLike], onsets: npt.ArrayLike | None = None
+) -> tuple[dict[str, FloatArray], dict[str, FloatArray]]:
+    """Indicators over a historical window from per-season values, (..., seasons) -> (...).
+
+    `seasons` holds the `season_values` keys stacked along the last axis, oldest first.
+    `onsets` is (..., seasons) from `onset_day`, when onset is computed.
+    Returns (values by indicator code, trend p-values by indicator code).
+    """
+    totals = as_float(seasons["total"])
+    rain_trend = trend(totals)
+    values: dict[str, FloatArray] = {
+        "RAIN_SEASON": nanmean(totals),
+        "DRT_FREQ": share_at_or_below(spi(totals), DROUGHT_SPI),
+        "CDD_MAX": nanmean(as_float(seasons["max_dry_run"])),
+        "DRY_SPELLS": nanmean(as_float(seasons["dry_spells"])),
+        "RAIN_TREND": rain_trend.slope,
+        "RX5DAY": nanpercentile(as_float(seasons["max_5day"]), RX_PERCENTILE),
+    }
+    if onsets is not None:
+        values["ONSET_SD"] = onset_sd(onsets)
+    return values, {"RAIN_TREND": rain_trend.p_value}
+
+
 def rainfall_indicators(
     precip: npt.ArrayLike, onsets: npt.ArrayLike | None = None
 ) -> tuple[dict[str, FloatArray], dict[str, FloatArray]]:
@@ -174,20 +224,4 @@ def rainfall_indicators(
     `onsets` is (..., seasons) from `onset_day`, when the zone uses computed onset.
     Returns (values by indicator code, trend p-values by indicator code).
     """
-    p = as_float(precip)
-    full = complete(p)
-    totals = np.where(full, seasonal_total(p), np.nan)
-    rx = np.where(full, max_n_day_total(p), np.nan)
-    rain_trend = trend(totals)
-
-    values: dict[str, FloatArray] = {
-        "RAIN_SEASON": nanmean(totals),
-        "DRT_FREQ": share_at_or_below(spi(totals), DROUGHT_SPI),
-        "CDD_MAX": nanmean(max_dry_run(p)),
-        "DRY_SPELLS": nanmean(dry_spell_count(p)),
-        "RAIN_TREND": rain_trend.slope,
-        "RX5DAY": nanpercentile(rx, RX_PERCENTILE),
-    }
-    if onsets is not None:
-        values["ONSET_SD"] = onset_sd(onsets)
-    return values, {"RAIN_TREND": rain_trend.p_value}
+    return aggregate_rainfall(season_values(precip), onsets)
