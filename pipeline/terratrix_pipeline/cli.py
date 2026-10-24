@@ -30,7 +30,9 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("ingest-era5land", help="Download ERA5-Land daily max temperature (CDS)")
     p.add_argument("--years", type=_years, required=True, help="e.g. 1996-2025")
     p.add_argument("--out", type=Path, default=Path("data/raw/era5land_tmax"))
-    p.add_argument("--parallel", type=int, default=3, help="CDS requests in flight")
+    p.add_argument(
+        "--parallel", type=int, default=1, help="CDS requests in flight (the CDS asks for 1)"
+    )
 
     p = sub.add_parser("build-aez", help="Agro-ecological zone map from CHIRPS rainfall")
     p.add_argument("--chirps", type=Path, default=Path("data/raw/chirps"))

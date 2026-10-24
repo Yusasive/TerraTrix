@@ -90,7 +90,7 @@ def ingest_year(year: int, out_dir: Path, bbox: BBox, retrieve: Retriever) -> Pa
     raw_path = out_dir / f".era5land_tmax_{year}.download.nc"
     started = time.monotonic()
     log.info("%d: requesting from CDS", year)
-    retrieve(request_for(year, bbox), raw_path)
+    _retrieve_with_queue_retry(retrieve, request_for(year, bbox), raw_path, year)
     with xr.open_dataset(raw_path) as raw:
         ds = normalize(raw, year).load()
     tmp = path.with_suffix(".nc.part")
@@ -110,9 +110,60 @@ def ingest_year(year: int, out_dir: Path, bbox: BBox, retrieve: Retriever) -> Pa
     return path
 
 
+# The CDS rejects jobs beyond a per-user queue limit for this dataset ("Please configure
+# your scripts to request data sequentially"). Such rejections are retried after a wait.
+QUEUE_LIMIT_MESSAGE = "Maximum number queued requests"
+QUEUE_RETRY_WAIT_S = 600
+QUEUE_RETRIES = 12
+
+
+def _retrieve_with_queue_retry(
+    retrieve: Retriever,
+    request: dict[str, Any],
+    target: Path,
+    year: int,
+    *,
+    wait_s: float = QUEUE_RETRY_WAIT_S,
+) -> None:
+    for attempt in range(1, QUEUE_RETRIES + 1):
+        try:
+            retrieve(request, target)
+            return
+        except Exception as exc:
+            if QUEUE_LIMIT_MESSAGE not in str(exc) or attempt == QUEUE_RETRIES:
+                raise
+            log.warning(
+                "%d: CDS queue full, retrying in %.0f s (attempt %d)", year, wait_s, attempt
+            )
+            time.sleep(wait_s)
+
+
+class IngestError(RuntimeError):
+    def __init__(self, failed: dict[int, str]):
+        self.failed = failed
+        super().__init__("years failed: " + ", ".join(f"{y} ({msg})" for y, msg in failed.items()))
+
+
 def ingest(
-    years: range, out_dir: Path, bbox: BBox, *, parallel: int = 3, retrieve: Retriever | None = None
+    years: range, out_dir: Path, bbox: BBox, *, parallel: int = 1, retrieve: Retriever | None = None
 ) -> list[Path]:
+    """Ingest every year; a failed year is reported at the end instead of stopping the run.
+
+    Keep `parallel` at 1 for the real CDS: it limits queued requests per user.
+    """
     fetch = retrieve or cds_retriever()
+    failed: dict[int, str] = {}
+
+    def one(year: int) -> Path | None:
+        try:
+            return ingest_year(year, out_dir, bbox, fetch)
+        except Exception as exc:
+            log.error("%d: failed: %s", year, str(exc).splitlines()[-1] if str(exc) else exc)
+            failed[year] = str(exc).splitlines()[-1] if str(exc) else type(exc).__name__
+            return None
+
     with ThreadPoolExecutor(max_workers=parallel) as pool:
-        return list(pool.map(lambda y: ingest_year(y, out_dir, bbox, fetch), years))
+        paths = [p for p in pool.map(one, years) if p is not None]
+    if failed:
+        raise IngestError(failed)
+    return paths

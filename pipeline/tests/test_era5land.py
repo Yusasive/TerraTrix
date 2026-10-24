@@ -72,3 +72,33 @@ def test_ingest_runs_years_in_parallel(tmp_path: Path) -> None:
 
     paths = era5land.ingest(range(2018, 2021), tmp_path, NIGERIA, retrieve=fake)
     assert [p.name for p in paths] == [f"era5land_tmax_{y}.nc" for y in (2018, 2019, 2020)]
+
+
+def test_queue_limit_rejection_is_retried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(era5land.time, "sleep", lambda s: None)
+    attempts: list[int] = []
+
+    def flaky(request: dict[str, Any], target: Path) -> None:
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise RuntimeError(
+                "400 Client Error\nThe job has been rejected\n"
+                "Maximum number queued requests for this dataset has been reached."
+            )
+        _fake_cds_file(int(request["year"]), target)
+
+    era5land.ingest_year(2019, tmp_path, NIGERIA, flaky)
+    assert len(attempts) == 3
+
+
+def test_failed_year_does_not_stop_the_others(tmp_path: Path) -> None:
+    def broken_2019(request: dict[str, Any], target: Path) -> None:
+        if request["year"] == "2019":
+            raise RuntimeError("server exploded")
+        _fake_cds_file(int(request["year"]), target)
+
+    with pytest.raises(era5land.IngestError, match="2019 \\(server exploded\\)") as err:
+        era5land.ingest(range(2018, 2021), tmp_path, NIGERIA, retrieve=broken_2019)
+    assert set(err.value.failed) == {2019}
+    assert era5land.year_path(tmp_path, 2018).exists()
+    assert era5land.year_path(tmp_path, 2020).exists()
