@@ -1,0 +1,92 @@
+# Lint, type-check, test and audit on every push and pull request (ARCHITECTURE §19).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python (scoring, API, pipeline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: true
+      - run: uv sync --all-packages --locked
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Type-check
+        run: uv run mypy packages/scoring/terratrix_scoring apps/api/app
+      - name: Module boundaries
+        run: uv run lint-imports
+      - name: Tests
+        run: uv run pytest -q
+      - name: Audit dependencies
+        run: |
+          uv export --all-packages --no-emit-workspace --no-dev --locked -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit@2.9.0 -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off
+
+  migrations:
+    name: Database migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: terratrix
+          POSTGRES_PASSWORD: terratrix
+          POSTGRES_DB: terratrix
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U terratrix -d terratrix"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      PGPASSWORD: terratrix
+      TT_DATABASE_URL: postgresql+asyncpg://terratrix:terratrix@localhost:5432/terratrix
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: true
+      - run: uv sync --all-packages --locked
+      - name: Create roles and extensions (same script as docker compose)
+        run: psql -h localhost -U terratrix -d terratrix -v ON_ERROR_STOP=1 -f infra/local/postgres-init.sql
+      - name: Upgrade, downgrade, upgrade
+        working-directory: apps/api
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+
+  dashboard:
+    name: Dashboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Type-check and lint
+        run: pnpm dashboard:check
+      - name: Build
+        run: pnpm dashboard:build
+      - name: Audit dependencies
+        run: pnpm audit --audit-level high
