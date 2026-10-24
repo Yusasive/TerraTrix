@@ -75,9 +75,10 @@ def build_aez(paths: Sequence[Path], cal: Calendars) -> xr.Dataset:
                 ("lat", "lon"),
                 zone,
                 {
-                    "flag_values": list(range(len(ZONE_ORDER))),
-                    "flag_meanings": " ".join(z.value for z in ZONE_ORDER),
-                    "missing_value": -1,
+                    # -1 is a flag, not `missing_value`: that attribute would make readers
+                    # decode the zone codes to floats with NaN.
+                    "flag_values": [-1, *range(len(ZONE_ORDER))],
+                    "flag_meanings": " ".join(["NO_DATA", *(z.value for z in ZONE_ORDER)]),
                 },
             ),
         },
@@ -101,6 +102,13 @@ class ReferenceCheck:
         if self.got is None:
             return None
         return abs(ZONE_ORDER.index(self.got) - ZONE_ORDER.index(self.expected))
+
+
+def read_zones(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Zone codes (int8, -1 = no data), latitudes and longitudes of an AEZ file."""
+    with xr.open_dataset(path, engine="h5netcdf") as ds:
+        zone = np.nan_to_num(ds["zone"].values, nan=-1).astype(np.int8)
+        return zone, ds.lat.values, ds.lon.values
 
 
 def check_reference(aez: xr.Dataset, reference_csv: Path) -> list[ReferenceCheck]:

@@ -70,4 +70,9 @@ def test_run_writes_outputs(tmp_path: Path) -> None:
     _write_year(chirps_dir, 2022)
     nc = aez.run(chirps_dir, tmp_path / "out", CAL, reference_csv=None)
     assert nc.name == "aez_v1.0.nc"
+    zone, _, _ = aez.read_zones(nc)
+    assert zone.dtype == np.int8
+    with xr.open_dataset(nc, engine="h5netcdf") as ds:
+        assert ds["zone"].dtype == np.int8  # not decoded to float with NaN
+    assert sorted(set(zone.ravel())) == [-1, 1, 5]  # sea, Sudan savanna, humid forest
     assert (tmp_path / "out" / "aez_v1.0.png").stat().st_size > 0

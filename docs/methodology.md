@@ -502,6 +502,8 @@ Decisions needed for the M0 freeze. "Draft" is what the code and configuration d
 | R13 | Trend reasons | Shown only when significant and ranked ≥ 60 | Show any significant adverse trend regardless of rank? |
 | R14 | Heat for rainy-season crops | Maize flowers in Aug in the north and May to Jul elsewhere, when Tmax rarely exceeds 35°C | If `HEAT_DAYS` is 0 for most of Nigeria, the heat score is mostly ties. Lower the limit, use a different heat measure, or accept a weak heat signal for maize? Check on the M0-D3 maps. |
 | R15 | Zone map method | Rainfall-only LGP (2.5 mm/day threshold, +20 days carryover, standard LGP bands); 42/50 reference points in the expected calendar group | Accept as provisional for M0? Is replacing it with ERA5 PET (Hargreaves) the right fix, or should we use a published AEZ map? |
+| R16 | `DRT_FREQ` carries little spatial signal | Share of seasons with SPI ≤ −1, SPI fitted per pixel; weight 0.30 | SPI compares each place with its own normal, so about 16% of seasons fall at or below −1 almost everywhere. A 10-season preview map is spatial noise between 0.1 and 0.3. Use an absolute measure instead (e.g. share of seasons below the crop's water need), fit SPI on a national or zone baseline, or move the weight to `RAIN_SEASON` and `DRY_SPELLS`? |
+| R17 | Steps at zone-group boundaries | Each zone group has its own planting dates, so windows change abruptly at group edges | Season rainfall jumps visibly at about 6 to 7°N and 9°N in the preview. Acceptable (it reflects real calendars), or blend the windows across a transition band? |
 
 ### 13.2 For the product owner (M0-D5)
 

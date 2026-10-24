@@ -16,6 +16,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
+from terratrix_pipeline.prepare.aez import read_zones
 from terratrix_scoring import Calendars, Crop, PlantingBucket
 from terratrix_scoring.aez import ZONE_ORDER
 from terratrix_scoring.calendars import ZoneGroup
@@ -90,9 +91,7 @@ def compute_rainfall(
     bucket: PlantingBucket,
     years: range,
 ) -> xr.Dataset:
-    with xr.open_dataset(aez_path, engine="h5netcdf") as aez:
-        zone = aez["zone"].values
-        lat, lon = aez.lat.values, aez.lon.values
+    zone, lat, lon = read_zones(aez_path)
     mask = zone >= 0
     pixel_group = np.array([cal.group_of(ZONE_ORDER[z]) for z in zone[mask]])
     n_pix, n_years = int(mask.sum()), len(years)
@@ -218,9 +217,7 @@ def plot_distributions(ds: xr.Dataset, groups: xr.DataArray, path: Path) -> None
 
 
 def zone_groups_grid(aez_path: Path, cal: Calendars) -> xr.DataArray:
-    with xr.open_dataset(aez_path, engine="h5netcdf") as aez:
-        zone = aez["zone"].values
-        lat, lon = aez.lat.values, aez.lon.values
+    zone, lat, lon = read_zones(aez_path)
     names = np.full(zone.shape, "", dtype=object)
     for idx, z in enumerate(ZONE_ORDER):
         names[zone == idx] = cal.group_of(z).value
