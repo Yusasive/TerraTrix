@@ -32,6 +32,17 @@ class Zone(StrEnum):
     SAHEL = "SAHEL"
 
 
+# Driest to wettest: the order of the growing-period (LGP) bands.
+ZONES_DRY_TO_WET: tuple[Zone, ...] = (
+    Zone.SAHEL,
+    Zone.SUDAN_SAVANNA,
+    Zone.NORTHERN_GUINEA_SAVANNA,
+    Zone.SOUTHERN_GUINEA_SAVANNA,
+    Zone.DERIVED_SAVANNA,
+    Zone.HUMID_FOREST,
+)
+
+
 class ZoneGroup(StrEnum):
     """The three calendar columns of Appendix B."""
 
@@ -75,6 +86,29 @@ class OnsetRule(_Frozen):
     rain_days: int = Field(ge=1)
     lookahead_days: int = Field(ge=1)
     max_dry_days: int = Field(ge=1)
+
+
+class AezRule(_Frozen):
+    """How grid cells get an agro-ecological zone (see terratrix_scoring.aez)."""
+
+    method: str
+    smoothing_days: int = Field(ge=1)
+    growing_day_mm: float = Field(gt=0)
+    carryover_days: int = Field(ge=0)
+    lgp_min_days: dict[Zone, int]
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.method != "rainfall_lgp":
+            raise ValueError("aez_rule.method must be rainfall_lgp")
+        if self.smoothing_days % 2 == 0:
+            raise ValueError("aez_rule.smoothing_days must be odd")
+        if set(self.lgp_min_days) != set(Zone):
+            raise ValueError("aez_rule.lgp_min_days must define every zone")
+        mins = [self.lgp_min_days[z] for z in ZONES_DRY_TO_WET]
+        if mins[0] != 0 or any(b <= a for a, b in pairwise(mins)):
+            raise ValueError("aez_rule.lgp_min_days must start at 0 for SAHEL and increase")
+        return self
 
 
 class ZoneGroupSpec(_Frozen):
@@ -127,6 +161,7 @@ class Calendars(_Frozen):
     bucket_match_days: int = Field(ge=1)
     max_onset_shift_days: int = Field(ge=0)
     onset: OnsetRule
+    aez_rule: AezRule
     zone_groups: dict[ZoneGroup, ZoneGroupSpec]
     crops: dict[Crop, CropCalendar]
 

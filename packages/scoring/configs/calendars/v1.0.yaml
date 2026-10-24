@@ -28,6 +28,22 @@ onset:
   lookahead_days: 30
   max_dry_days: 10
 
+# Zone of each grid cell from the length of the growing period (LGP), estimated from
+# 30-year CHIRPS rainfall. REVIEW (methodology R15): rainfall-only stand-in until
+# ERA5-Land gives a real PET. Bands follow the standard Nigerian LGP classes.
+aez_rule:
+  method: rainfall_lgp
+  smoothing_days: 31 # running mean of the daily climatology
+  growing_day_mm: 2.5 # P >= 0.5 x reference PET of 5 mm/day
+  carryover_days: 20 # ~100 mm stored soil water at 5 mm/day after the rains
+  lgp_min_days:
+    SAHEL: 0
+    SUDAN_SAVANNA: 91
+    NORTHERN_GUINEA_SAVANNA: 151
+    SOUTHERN_GUINEA_SAVANNA: 181
+    DERIVED_SAVANNA: 211
+    HUMID_FOREST: 271
+
 zone_groups:
   SOUTH:
     zones: [HUMID_FOREST, DERIVED_SAVANNA]

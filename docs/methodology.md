@@ -80,8 +80,7 @@ flowchart LR
 | Flood | CHIRPS (Rx5day) | 0.05° | 30 seasons | Pluvial (rain-driven) flood signal |
 | All | ESA WorldCover | 10 m | Latest release | Cropland fraction (defines the comparison population) |
 
-Agro-ecological zones (AEZ) are digitized from standard Nigerian zone maps and attached to every
-grid cell.
+Agro-ecological zones (AEZ) are derived from CHIRPS rainfall (§4.1) and attached to every grid cell.
 
 ## 3. Spatial and temporal grain
 
@@ -101,7 +100,27 @@ Calendars follow PRD Appendix B (general Nigerian agronomic calendars, FAO GIEWS
 must be validated by the reviewer and the pilot MFIs' field teams.** Values not given in
 Appendix B are marked `REVIEW` in the calendar file.
 
-### 4.1 Zone groups
+### 4.1 Zones and zone groups
+
+**How each location gets its zone.** Nigerian AEZs follow the length of the growing period
+(LGP): Sahel ≤ 90 days, Sudan savanna 91 to 150, Northern Guinea savanna 151 to 180, Southern
+Guinea savanna 181 to 210, Derived savanna 211 to 270, Humid forest > 270. TerraTrix computes LGP
+for every 0.05° pixel from the CHIRPS record ([`aez.py`](../packages/scoring/terratrix_scoring/aez.py),
+rule in the calendar file):
+
+1. Mean rainfall for each day of the year over the CHIRPS years (29 Feb dropped).
+2. 31-day running mean, wrapping round the year end.
+3. A day is a growing day when that mean is at least **2.5 mm**, i.e. half of a reference
+   evapotranspiration of 5 mm/day (FAO: rainfall ≥ 0.5 PET).
+4. LGP = number of growing days **+ 20 days** of stored soil water after the rains
+   (about 100 mm at 5 mm/day), at most 365.
+
+This is a **provisional, rainfall-only** method **[R15]**. Using one evapotranspiration value
+everywhere overstates LGP in the middle belt (where evaporation is higher) and understates it in
+the humid south (lower evaporation, short August break). On a first 6-year run it put 31 of the 50
+reference locations in their expected zone, 49 within one zone, and 42 in the expected calendar
+group. Derived savanna reaches further north (to about 10°N near the FCT) than on published maps.
+The plan is to replace step 3 with daily PET from ERA5-Land (Hargreaves) once that data is in.
 
 Appendix B gives one calendar column per region, so the six AEZs are grouped:
 
@@ -482,6 +501,7 @@ Decisions needed for the M0 freeze. "Draft" is what the code and configuration d
 | R12 | Weights | Sub-score and crop weights as in §8 and §9.1 (expert priors) | Any weight the reviewer would change before pilots? |
 | R13 | Trend reasons | Shown only when significant and ranked ≥ 60 | Show any significant adverse trend regardless of rank? |
 | R14 | Heat for rainy-season crops | Maize flowers in Aug in the north and May to Jul elsewhere, when Tmax rarely exceeds 35°C | If `HEAT_DAYS` is 0 for most of Nigeria, the heat score is mostly ties. Lower the limit, use a different heat measure, or accept a weak heat signal for maize? Check on the M0-D3 maps. |
+| R15 | Zone map method | Rainfall-only LGP (2.5 mm/day threshold, +20 days carryover, standard LGP bands); 42/50 reference points in the expected calendar group | Accept as provisional for M0? Is replacing it with ERA5 PET (Hargreaves) the right fix, or should we use a published AEZ map? |
 
 ### 13.2 For the product owner (M0-D5)
 

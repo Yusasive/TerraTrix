@@ -8,6 +8,7 @@ Offline jobs that turn open climate and terrain data into indicator and score ta
 | Command | What it does | Output |
 |---|---|---|
 | `uv run tt-pipeline ingest-chirps --years 1996-2025` | Downloads CHIRPS v2.0 daily rainfall (Africa, 0.05°) and keeps only Nigeria plus a 0.25° buffer | `data/raw/chirps/chirps_v2.0_<year>.nc`, about 16 MB per year (205 × 253 pixels) |
+| `uv run tt-pipeline build-aez` | Agro-ecological zone of every CHIRPS pixel from the rainfall growing period (methodology §4.1), checked against the QA reference zones | `data/derived/aez/aez_v1.0.nc`, `.png` map, `_reference.txt` agreement report |
 
 `data/` is git-ignored. Downloads resume at the first missing year; a year is written only when
 complete.
