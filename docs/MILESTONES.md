@@ -315,10 +315,10 @@ A single-location risk report works end to end in **staging**, for any point in 
 | ID | Deliverable | Status |
 |---|---|---|
 | M1-A1 | CHIRPS and ERA5-Land daily Tmax stored as Zarr (time-contiguous chunks) | 🟡 Partial: CHIRPS 1996–2025 done and ERA5-Land Tmax downloading, as yearly NetCDF (Zarr conversion to do) |
-| M1-A2 | H3 res-7 cell index with state, LGA, AEZ, cropland fraction, pixel mappings, `is_border`, `is_lga_split` | 🟡 Partial: provisional AEZ grid from rainfall (methodology R15); H3 index, admin areas, cropland to do |
+| M1-A2 | H3 res-7 cell index with state, LGA, AEZ, cropland fraction, pixel mappings, `is_border`, `is_lga_split` | 🟡 Partial (25 Oct 2026): 192,813 H3 res-7 cells with state, LGA (GRID3 2022), AEZ, CHIRPS/ERA5 pixels, `is_border`, `is_lga_split`; cropland fraction (WorldCover) to do |
 | M1-A3 | Copernicus DEM GLO-30 mosaic, hydro-conditioned; HAND, distance to river (Strahler ≥ 4), GSW 500 m occurrence | ⬜ Not started |
 | M1-A4 | **Flood stack COG v1** (bands 1 to 4, band 5 nodata until Sentinel-1) | ⬜ Not started |
-| M1-A5 | Fan-out to `cell_scores`, percentile tables, publish to staging Postgres via the publish protocol (ARCHITECTURE §8.9) as data_version `2026.12` | ⬜ Not started |
+| M1-A5 | Fan-out to `cell_scores`, percentile tables, publish to staging Postgres via the publish protocol (ARCHITECTURE §8.9) as data_version `2026.12` | 🟡 Partial (25 Oct 2026): publish protocol built and run locally (`2026.10-dev1`, drought for maize MAIN, all 192,813 cells, 22/23 reference checks); heat, flood, cropland population, other crops and the staging run to do |
 | M1-A6 | Pipeline runs as a Step Functions state machine in the pipeline account | ⬜ Not started |
 | M1-A7 | Sentinel-1 change detection validated on a pilot tile (Lokoja confluence, 2022 season) | ⬜ Not started |
 
