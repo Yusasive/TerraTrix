@@ -65,6 +65,9 @@ class Settings(BaseSettings):
 
     # ADR-007: live and test keys are only accepted on their own host. Empty lists
     # (local runs) skip the check; deployed environments set both.
+    # Local master key for coordinate encryption (hex, 32 bytes). Development and tests
+    # only: deployed environments use KMS and refuse to start with this set.
+    coords_master_key: SecretStr = SecretStr("00" * 32)
     live_api_hosts: list[str] = []
     sandbox_api_hosts: list[str] = []
 

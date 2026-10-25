@@ -105,6 +105,10 @@ class QuotaCounter:
             return False
         return True
 
+    async def release(self, org_id: str, *, now: datetime | None = None) -> None:
+        """Give back one unit, when a counted report could not be saved."""
+        await self.redis.decr(self._key(org_id, now or datetime.now(UTC)))
+
     async def used(self, org_id: str, *, now: datetime | None = None) -> int:
         value = await self.redis.get(self._key(org_id, now or datetime.now(UTC)))
         return int(value or 0)

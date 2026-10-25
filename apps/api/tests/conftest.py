@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -160,3 +161,162 @@ def migrator_sql(migrated_db: None) -> MigratorSql:
         await engine.dispose()
 
     return run
+
+
+# --- a small published data version for report tests ---------------------------------
+
+TEST_DV = "test-api-v1"
+KANO = (12.0, 8.52)  # inside the test country
+NORTH_EDGE = (13.95, 8.0)  # border cell outside the test country (edge at 13.9N)
+SPLIT = (9.0, 7.5)  # LGA-split cell; its centre lies in "Split East"
+DROUGHT_PCT = {
+    "DRT_FREQ": 80.0,
+    "DRY_SPELLS": 75.0,
+    "CDD_MAX": 70.0,
+    "ONSET_SD": 40.0,
+    "RAIN_SEASON": 65.0,
+    "RAIN_TREND": 62.0,
+    "RX5DAY": 30.0,
+}
+DROUGHT_VALUES = {
+    "DRT_FREQ": 0.4,
+    "DRY_SPELLS": 1.6,
+    "CDD_MAX": 18.0,
+    "ONSET_SD": 14.0,
+    "RAIN_SEASON": 520.0,
+    "RAIN_TREND": -2.1,
+    "RX5DAY": 95.0,
+}
+
+
+def _drought_score() -> int:
+    from terratrix_scoring import Hazard, load_config, subscore
+    from terratrix_scoring.subscore import IndicatorInput
+
+    cfg = load_config("1.0")
+    inputs = {
+        code: IndicatorInput(
+            percentile=DROUGHT_PCT[code], trend_p_value=0.04 if code == "RAIN_TREND" else None
+        )
+        for code in cfg.subscores[Hazard.DROUGHT]
+    }
+    return subscore(Hazard.DROUGHT, inputs, cfg).score
+
+
+async def _seed_reference() -> None:
+    import h3
+    import shapely
+
+    engine = create_async_engine(MIGRATOR_URL)
+    async with engine.begin() as conn:
+        exists = (
+            await conn.execute(
+                text("SELECT 1 FROM ref.data_versions WHERE version = :v"), {"v": TEST_DV}
+            )
+        ).first()
+        if exists is None:
+            await conn.execute(
+                text(
+                    "INSERT INTO ref.model_versions (version, config, calendars) VALUES ('1.0', '{}', '{}') "
+                    "ON CONFLICT DO NOTHING"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO ref.data_versions (version, model_version, lineage) VALUES (:v, '1.0', '{}')"
+                ),
+                {"v": TEST_DV},
+            )
+            cells = [
+                (KANO, "Kano", "Kano Municipal", "SUDAN_SAVANNA", False, False),
+                (NORTH_EDGE, "Sokoto", "Illela", "SUDAN_SAVANNA", True, False),
+                (SPLIT, "Kaduna", "Split West", "NORTHERN_GUINEA_SAVANNA", False, True),
+            ]
+            for (lat, lng), state, lga, aez, border, split in cells:
+                cell = h3.latlng_to_cell(lat, lng, 7)
+                ring = [(x, y) for y, x in h3.cell_to_boundary(cell)]
+                await conn.execute(
+                    text(
+                        "INSERT INTO ref.grid_cells (cell_id, centroid, boundary, state, lga, aez, chirps_px, "
+                        "era5_px, is_border, is_lga_split) VALUES (:c, ST_SetSRID(ST_MakePoint(:lng, :lat), "
+                        "4326)::geography, ST_GeogFromText(:wkt), :s, :l, :a, 0, 0, :b, :sp) "
+                        "ON CONFLICT (cell_id) DO NOTHING"
+                    ),
+                    {
+                        "c": cell,
+                        "lat": lat,
+                        "lng": lng,
+                        "wkt": "SRID=4326;" + shapely.Polygon(ring).wkt,
+                        "s": state,
+                        "l": lga,
+                        "a": aez,
+                        "b": border,
+                        "sp": split,
+                    },
+                )
+            await conn.execute(
+                text(
+                    "CREATE TABLE ref.cell_scores_test_api_v1 (LIKE ref.cell_scores INCLUDING DEFAULTS INCLUDING CONSTRAINTS)"
+                )
+            )
+            await conn.execute(
+                text(
+                    "ALTER TABLE ref.cell_scores ATTACH PARTITION ref.cell_scores_test_api_v1 FOR VALUES IN ('test-api-v1')"
+                )
+            )
+            indicators = json.dumps(
+                {
+                    "values": DROUGHT_VALUES,
+                    "percentiles": DROUGHT_PCT,
+                    "trend_p": {"RAIN_TREND": 0.04},
+                }
+            )
+            for lat, lng in (KANO, NORTH_EDGE, SPLIT):
+                await conn.execute(
+                    text(
+                        "INSERT INTO ref.cell_scores (data_version, cell_id, crop_type, planting_bucket, "
+                        "hist_window, model_version, drought_score, indicators, confidence_parts) VALUES "
+                        "(:v, :c, 'maize', :b, 30, '1.0', :score, CAST(:ind AS jsonb), '{}')"
+                    ),
+                    {
+                        "v": TEST_DV,
+                        "c": h3.latlng_to_cell(lat, lng, 7),
+                        "score": _drought_score(),
+                        "ind": indicators,
+                        "b": "MAIN",
+                    },
+                )
+        # Boundaries are not versioned; other test modules replace them too.
+        await conn.execute(text("DELETE FROM ref.admin_boundaries"))
+        for level, name, state, geom in [
+            # Densified: on a geography, a long straight edge is a great-circle arc that bulges.
+            (
+                "country",
+                "Nigeria",
+                None,
+                shapely.segmentize(shapely.box(2.7, 4.3, 14.7, 13.9), 0.05),
+            ),
+            ("lga", "Split East", "Kaduna", shapely.box(7.4, 8.9, 7.7, 9.1)),
+        ]:
+            await conn.execute(
+                text(
+                    "INSERT INTO ref.admin_boundaries (level, name, state, geom, source) VALUES "
+                    "(:lv, :n, :s, ST_Multi(ST_GeomFromText(:wkt, 4326))::geography, 'test')"
+                ),
+                {"lv": level, "n": name, "s": state, "wkt": geom.wkt},
+            )
+        await conn.execute(
+            text(
+                "INSERT INTO ref.system_config (id, active_model_version, active_data_version) "
+                "VALUES (true, '1.0', :v) ON CONFLICT (id) DO UPDATE SET active_data_version = :v"
+            ),
+            {"v": TEST_DV},
+        )
+    await engine.dispose()
+
+
+@pytest.fixture
+async def published(migrated_db: None) -> str:
+    """A tiny active data version: Kano, a border cell outside Nigeria, an LGA-split cell."""
+    await _seed_reference()
+    return TEST_DV

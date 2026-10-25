@@ -20,7 +20,11 @@ from app.modules.identity.ratelimit import AttemptLimiter
 from app.modules.identity.router import router as identity_router
 from app.modules.identity.service import IdentityService
 from app.modules.identity.tokens import JwtKeys
+from app.modules.privacy.crypto import CoordinateCipher, LocalKeyProvider
 from app.modules.reference.router import router as reference_router
+from app.modules.reports.router import router as reports_router
+from app.modules.reports.service import ReportService
+from terratrix_scoring import load_calendars, load_config
 
 
 def default_email_sender(settings: Settings) -> EmailSender:
@@ -30,12 +34,22 @@ def default_email_sender(settings: Settings) -> EmailSender:
     return ConsoleEmailSender()
 
 
+def default_cipher(settings: Settings) -> CoordinateCipher:
+    if settings.is_deployed:
+        # KMS arrives with the AWS stack; never protect real coordinates with a static key.
+        raise RuntimeError("coordinate encryption needs KMS in a deployed environment")
+    return CoordinateCipher(
+        LocalKeyProvider(bytes.fromhex(settings.coords_master_key.get_secret_value()))
+    )
+
+
 def create_app(
     settings: Settings | None = None, *, email_sender: EmailSender | None = None
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, json=settings.log_json)
     keys = JwtKeys.from_settings(settings)
+    cipher = default_cipher(settings)
     sender = email_sender or default_email_sender(settings)
 
     @asynccontextmanager
@@ -53,6 +67,14 @@ def create_app(
             email=sender,
             http=http,
             limiter=AttemptLimiter(redis),
+        )
+        app.state.reports = ReportService(
+            sessions=sessions,
+            redis=redis,
+            quota=QuotaCounter(redis),
+            cipher=cipher,
+            cfg=load_config(settings.default_model_version),
+            calendars=load_calendars(),
         )
         app.state.access = AccessService(
             sessions=sessions, redis=redis, bucket=TokenBucket(redis), quota=QuotaCounter(redis)
@@ -78,6 +100,7 @@ def create_app(
     app.include_router(reference_router)
     app.include_router(identity_router)
     app.include_router(access_router)
+    app.include_router(reports_router)
     return app
 
 

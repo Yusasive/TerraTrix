@@ -1855,12 +1855,12 @@ A single-location risk report works end to end in **staging**, for any point in 
 | M1-C1 | Identity: signup, email verification, login, refresh rotation with reuse detection, password reset | ✅ Done (25 Oct 2026): `/api/v1/auth/*`, `/me`; Argon2id, RS256 JWT, refresh rotation with reuse detection, rate limits, breach check |
 | M1-C2 | Tenancy: organizations, memberships, roles; RLS on all tenant tables; tenant isolation test suite running in CI | 🟡 Partial: organizations and memberships with forced RLS, isolation tests in CI; role checks and RLS on later tables to do |
 | M1-C3 | API keys: create, hash, cache, revoke; scopes; rate limit (token bucket); monthly quota counter | ✅ Done (25 Oct 2026): `/api/v1/api-keys`, SHA-256 + RLS lookup, Redis cache with instant revocation, scopes, live-key DPA trigger, sandbox/live host rule, token bucket with RateLimit headers, quota counter (used by reports in M1-C4); dashboard Developers page |
-| M1-C4 | `POST /risk-report`, `GET /risk-report/{id}`, `GET /risk-reports`, `GET /crops`, `GET /coverage`, `GET /health` | 🟡 Partial: `/health`, `/coverage` (public) and `/crops` (API key or user) done; report endpoints to do |
-| M1-C5 | Envelope encryption of coordinates, `report_requests` with `purge_after` | ⬜ Not started |
-| M1-C6 | Usage event in the same transaction as the report | ⬜ Not started |
-| M1-C7 | Default policy rules applied; `policy_version` stored | ⬜ Not started |
-| M1-C8 | PII detection on `client_reference`; log redaction middleware; Sentry scrubber | 🟡 Partial: log redaction done; PII detection, Sentry to do |
-| M1-C9 | `Idempotency-Key` support (FR-1.8, pulled forward because SDK retries depend on it) | ⬜ Not started |
+| M1-C4 | `POST /risk-report`, `GET /risk-report/{id}`, `GET /risk-reports`, `GET /crops`, `GET /coverage`, `GET /health` | 🟡 Mostly done (25 Oct 2026): `POST /risk-report`, `GET /risk-report/{id}`, `GET /risk-reports` (cursor pagination), `/crops`, `/coverage`, `/health`; drought live on real data, median 9 ms locally; composite, confidence and recommendation follow when flood and heat are published |
+| M1-C5 | Envelope encryption of coordinates, `report_requests` with `purge_after` | 🟡 Mostly done (25 Oct 2026): AES-256-GCM per-report data key, context-bound, `report_requests` with `purge_after` from org retention; local master key now, KMS with the AWS stack; purge job to do |
+| M1-C6 | Usage event in the same transaction as the report | ✅ Done (25 Oct 2026): usage event (sandbox / standard / repeat-cell) in the same transaction as the report; quota checked first and released on failure |
+| M1-C7 | Default policy rules applied; `policy_version` stored | 🟡 Partial: default rules and versioning in `terratrix-scoring`; applied and `policy_version` stored once all hazards are published |
+| M1-C8 | PII detection on `client_reference`; log redaction middleware; Sentry scrubber | 🟡 Partial (25 Oct 2026): log redaction done; PII detection on `client_reference` (BVN/NIN, phone, email; value never echoed); Sentry scrubber to do |
+| M1-C9 | `Idempotency-Key` support (FR-1.8, pulled forward because SDK retries depend on it) | ✅ Done (25 Oct 2026): `Idempotency-Key`: replay returns the same report, different body 409, concurrent duplicate 409 |
 
 **D. Dashboard**
 

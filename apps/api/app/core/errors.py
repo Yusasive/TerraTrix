@@ -29,6 +29,7 @@ class ErrorCode(StrEnum):
     INSUFFICIENT_SCOPE = "insufficient_scope"
     FORBIDDEN = "forbidden"
     DPA_REQUIRED = "dpa_required"
+    SEASON_NOT_AVAILABLE = "season_not_available"
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     IDEMPOTENCY_CONFLICT = "idempotency_conflict"
@@ -54,6 +55,7 @@ _STATUS_FOR: dict[ErrorCode, int] = {
     ErrorCode.INSUFFICIENT_SCOPE: 403,
     ErrorCode.FORBIDDEN: 403,
     ErrorCode.DPA_REQUIRED: 403,
+    ErrorCode.SEASON_NOT_AVAILABLE: 422,
     ErrorCode.NOT_FOUND: 404,
     ErrorCode.METHOD_NOT_ALLOWED: 405,
     ErrorCode.IDEMPOTENCY_CONFLICT: 409,

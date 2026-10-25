@@ -1,0 +1,639 @@
+"""Risk reports: create, retrieve, list (TRD §20.2 to §20.3, ARCHITECTURE §9.2).
+
+The scores come from the active data version (ref.system_config). A hazard missing
+from that version (flood and heat until their pipelines land) is reported as not
+available; the composite score, confidence and recommendation are only produced
+once all three hazards are present, so no partial composite is ever shown.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import time
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import h3
+import structlog
+from redis.asyncio import Redis
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.db import tenant_transaction
+from app.core.errors import ErrorCode, ProblemError
+from app.core.ids import IdPrefix, new_id
+from app.modules.access.limits import QuotaCounter, plan_limits
+from app.modules.access.service import Principal
+from app.modules.privacy.crypto import CoordinateCipher
+from app.modules.privacy.pii import find_pii
+from app.modules.reports.schemas import RiskReportIn
+from terratrix_scoring import (
+    Calendars,
+    Crop,
+    Hazard,
+    ModelConfig,
+    PlantingBucket,
+    SeasonOutOfRangeError,
+    Zone,
+    band_for,
+    resolve_bucket,
+    season_window,
+    select_reasons,
+    subscore,
+)
+from terratrix_scoring.reasons import render
+from terratrix_scoring.subscore import IndicatorInput
+
+log = structlog.get_logger(__name__)
+
+H3_RESOLUTION = 7
+IDEMPOTENCY_LOCK_S = 60
+UNIT_PRICE_KOBO = 0  # pilot pricing; set per plan with billing (M3)
+DATA_SOURCES = ["CHIRPS_V2", "GRID3_BOUNDARIES"]
+NOT_AVAILABLE = "Not yet available in this data version."
+
+
+def request_hash(body: RiskReportIn) -> bytes:
+    canonical = json.dumps(body.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).digest()
+
+
+def next_main_start(cal: Calendars, crop: Crop, zone: Zone, today: date) -> date:
+    """Default season_start: the next nominal MAIN planting date for the zone and crop."""
+    this_year = season_window(cal, crop, zone, PlantingBucket.MAIN, today.year).start
+    if this_year >= today:
+        return this_year
+    return season_window(cal, crop, zone, PlantingBucket.MAIN, today.year + 1).start
+
+
+def _drought_block(row: Any, crop: Crop, window: int, cfg: ModelConfig) -> dict[str, Any]:
+    ind = json.loads(row.indicators) if isinstance(row.indicators, str) else row.indicators
+    values, pct, trend_p = ind["values"], ind["percentiles"], ind.get("trend_p", {})
+    inputs = {
+        code: IndicatorInput(percentile=pct[code], trend_p_value=trend_p.get(code))
+        for code in cfg.subscores[Hazard.DROUGHT]
+        if pct.get(code) is not None
+    }
+    result = subscore(Hazard.DROUGHT, inputs, cfg)
+    if result.score != row.drought_score:  # the stored score must be reproducible
+        log.error("drought_score_mismatch", stored=row.drought_score, recomputed=result.score)
+
+    def v(code: str) -> float | None:
+        x = values.get(code)
+        return None if x is None else float(x)
+
+    variables: dict[str, dict[str, object]] = {
+        "DRT_FREQ": {"p": round((v("DRT_FREQ") or 0) * 100), "years": window},
+        "DRY_SPELLS": {"n": round(v("DRY_SPELLS") or 0, 1), "crop": crop.value},
+        "CDD_MAX": {"n": round(v("CDD_MAX") or 0)},
+        "ONSET_SD": {"n": round(v("ONSET_SD") or 0)},
+        "RAIN_SEASON": {"mm": round(v("RAIN_SEASON") or 0)},
+        "RAIN_TREND": {"years": window},
+    }
+    trend = v("RAIN_TREND")
+    p = trend_p.get("RAIN_TREND")
+    return {
+        "score": row.drought_score,
+        "level": band_for(row.drought_score, cfg.bands).value,
+        "resolution_km": 5.5,
+        "evidence": {
+            "seasonal_rainfall_mean_mm": None
+            if v("RAIN_SEASON") is None
+            else round(v("RAIN_SEASON") or 0),
+            "drought_season_frequency": v("DRT_FREQ"),
+            "dry_spells_per_season": None
+            if v("DRY_SPELLS") is None
+            else round(v("DRY_SPELLS") or 0, 1),
+            "max_consecutive_dry_days_mean": None
+            if v("CDD_MAX") is None
+            else round(v("CDD_MAX") or 0, 1),
+            "onset_variability_days": None
+            if v("ONSET_SD") is None
+            else round(v("ONSET_SD") or 0, 1),
+            "rainfall_trend_mm_per_decade": None if trend is None else round(trend * 10, 1),
+            "rainfall_trend_significant": p is not None and p < cfg.trend_significance_p,
+        },
+        "reasons": [
+            {"code": r.code, "text": r.text} for r in select_reasons(result, variables, cfg)
+        ],
+    }
+
+
+def _unavailable(resolution: dict[str, float]) -> dict[str, Any]:
+    return {"score": None, "level": None, "available": False, **resolution, "note": NOT_AVAILABLE}
+
+
+@dataclass
+class ReportService:
+    sessions: async_sessionmaker[AsyncSession]
+    redis: Redis
+    quota: QuotaCounter
+    cipher: CoordinateCipher
+    cfg: ModelConfig
+    calendars: Calendars
+
+    # --- create -----------------------------------------------------------------------
+
+    async def create(
+        self, principal: Principal, body: RiskReportIn, idempotency_key: str | None
+    ) -> tuple[dict[str, Any], bool]:
+        """Returns (response data, replayed)."""
+        started = time.perf_counter()
+        try:
+            crop = Crop(body.crop_type.lower())
+        except ValueError as exc:
+            raise ProblemError(
+                ErrorCode.UNSUPPORTED_CROP,
+                f"Supported crops: {', '.join(c.value for c in Crop)}.",
+                errors=[{"field": "crop_type", "message": "unsupported crop"}],
+            ) from exc
+        if body.historical_years not in self.cfg.historical_years_allowed:
+            allowed = ", ".join(str(y) for y in self.cfg.historical_years_allowed)
+            raise ProblemError(
+                ErrorCode.VALIDATION_ERROR,
+                f"historical_years must be one of: {allowed}.",
+                errors=[{"field": "historical_years", "message": f"allowed: {allowed}"}],
+            )
+        if body.client_reference and (kind := find_pii(body.client_reference)):
+            raise ProblemError(
+                ErrorCode.PII_DETECTED,
+                f"client_reference looks like it contains {kind}. Use your loan or application "
+                "number, never a farmer's personal details.",
+                errors=[{"field": "client_reference", "message": f"contains {kind}"}],
+            )
+
+        digest = request_hash(body)
+        if idempotency_key:
+            replay = await self._replay(principal, idempotency_key, digest)
+            if replay is not None:
+                return replay, True
+            if not await self.redis.set(
+                f"idem:{principal.org_id}:{idempotency_key}",
+                "pending",
+                ex=IDEMPOTENCY_LOCK_S,
+                nx=True,
+            ):
+                raise ProblemError(
+                    ErrorCode.IDEMPOTENCY_CONFLICT,
+                    "A request with this Idempotency-Key is still being processed. Retry shortly.",
+                )
+
+        try:
+            return await self._create(
+                principal, body, crop, idempotency_key, digest, started
+            ), False
+        finally:
+            if idempotency_key:
+                await self.redis.delete(f"idem:{principal.org_id}:{idempotency_key}")
+
+    async def _replay(self, principal: Principal, key: str, digest: bytes) -> dict[str, Any] | None:
+        async with tenant_transaction(self.sessions, principal.org_id) as session:
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT request_hash, payload FROM reports.risk_reports "
+                        "WHERE idempotency_key = :k"
+                    ),
+                    {"k": key},
+                )
+            ).first()
+        if row is None:
+            return None
+        if bytes(row.request_hash) != digest:
+            raise ProblemError(
+                ErrorCode.IDEMPOTENCY_CONFLICT,
+                "This Idempotency-Key was already used with a different request body.",
+            )
+        payload: dict[str, Any] = row.payload
+        return payload
+
+    async def _locate(self, session: AsyncSession, lat: float, lng: float) -> Any:
+        cell_id = h3.latlng_to_cell(lat, lng, H3_RESOLUTION)
+        cell = (
+            await session.execute(
+                text(
+                    "SELECT cell_id, state, lga, aez, is_border, is_lga_split FROM ref.grid_cells "
+                    "WHERE cell_id = :c"
+                ),
+                {"c": cell_id},
+            )
+        ).first()
+        outside = ProblemError(
+            ErrorCode.LOCATION_OUT_OF_COVERAGE,
+            "The location is outside the current coverage area (Nigeria).",
+        )
+        if cell is None:
+            raise outside
+        point = {"lat": lat, "lng": lng}
+        if cell.is_border:
+            inside = (
+                await session.execute(
+                    text(
+                        "SELECT EXISTS (SELECT 1 FROM ref.admin_boundaries WHERE level = 'country' "
+                        "AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, 1000))"
+                    ),
+                    point,
+                )
+            ).scalar_one()
+            if not inside:
+                raise outside
+        state, lga = cell.state, cell.lga
+        if cell.is_lga_split:
+            hit = (
+                await session.execute(
+                    text(
+                        "SELECT name, state FROM ref.admin_boundaries WHERE level = 'lga' "
+                        "AND ST_Covers(geom, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) LIMIT 1"
+                    ),
+                    point,
+                )
+            ).first()
+            if hit is not None:
+                lga, state = hit.name, hit.state or state
+        return cell, state, lga
+
+    async def _create(
+        self,
+        principal: Principal,
+        body: RiskReportIn,
+        crop: Crop,
+        idempotency_key: str | None,
+        digest: bytes,
+        started: float,
+    ) -> dict[str, Any]:
+        report_id = new_id(IdPrefix.REPORT)
+        async with tenant_transaction(self.sessions, principal.org_id) as session:
+            versions = (
+                await session.execute(
+                    text("SELECT active_model_version, active_data_version FROM ref.system_config")
+                )
+            ).first()
+            if versions is None:
+                raise ProblemError(
+                    ErrorCode.SERVICE_UNAVAILABLE, "No data version is published yet."
+                )
+            cell, state, lga = await self._locate(session, body.latitude, body.longitude)
+            zone = Zone(cell.aez)
+
+            season_start = body.season_start or next_main_start(
+                self.calendars, crop, zone, datetime.now(UTC).date()
+            )
+            try:
+                match = resolve_bucket(self.calendars, crop, zone, season_start)
+            except SeasonOutOfRangeError as exc:
+                raise ProblemError(
+                    ErrorCode.VALIDATION_ERROR,
+                    str(exc),
+                    errors=[
+                        {"field": "season_start", "message": "no planting window near this date"}
+                    ],
+                ) from exc
+            window = season_window(
+                self.calendars, crop, zone, match.bucket, match.nominal_start.year
+            )
+
+            scores = (
+                await session.execute(
+                    text(
+                        "SELECT drought_score, heat_score, flood_cell_score, indicators "
+                        "FROM ref.cell_scores WHERE data_version = :dv AND cell_id = :c "
+                        "AND crop_type = :crop AND planting_bucket = :b AND hist_window = :w"
+                    ),
+                    {
+                        "dv": versions.active_data_version,
+                        "c": cell.cell_id,
+                        "crop": crop.value,
+                        "b": match.bucket.value,
+                        "w": body.historical_years,
+                    },
+                )
+            ).first()
+            if scores is None:
+                raise ProblemError(
+                    ErrorCode.SEASON_NOT_AVAILABLE,
+                    f"Scores for {crop.value} ({match.bucket.value} planting, "
+                    f"{body.historical_years} years) are not published yet.",
+                )
+
+            repeat = (
+                await session.execute(
+                    text(
+                        "SELECT EXISTS (SELECT 1 FROM reports.risk_reports WHERE cell_id = :c "
+                        "AND crop_type = :crop AND agri_year = :y AND planting_bucket = :b "
+                        "AND livemode AND deleted_at IS NULL)"
+                    ),
+                    {
+                        "c": cell.cell_id,
+                        "crop": crop.value,
+                        "y": season_start.year,
+                        "b": match.bucket.value,
+                    },
+                )
+            ).scalar_one() and principal.livemode
+
+            gcal = self.calendars.calendar_for(crop, zone)
+            notices = [
+                {
+                    "code": "DATA_HAZARDS_PENDING",
+                    "text": "Flood and heat scores are not yet "
+                    "available, so no composite score or recommendation is given.",
+                }
+            ]
+            if not gcal.typical:
+                notices.append(
+                    {"code": "CROP_ATYPICAL_ZONE", "text": render("CROP_ATYPICAL_ZONE", {})}
+                )
+
+            created_at = datetime.now(UTC)
+            data: dict[str, Any] = {
+                "report_id": report_id,
+                "client_reference": body.client_reference,
+                "created_at": created_at.isoformat().replace("+00:00", "Z"),
+                "livemode": principal.livemode,
+                "location": {
+                    "latitude": round(body.latitude, 3),
+                    "longitude": round(body.longitude, 3),
+                    "h3_cell": cell.cell_id,
+                    "state": state,
+                    "lga": lga,
+                    "agro_ecological_zone": zone.value,
+                    "country": "NG",
+                },
+                "crop": {
+                    "type": crop.value,
+                    "planting_bucket": match.bucket.value,
+                    "season_window": {
+                        "start": window.start.isoformat(),
+                        "end": window.end.isoformat(),
+                    },
+                    "sensitive_stage": {
+                        "name": self.calendars.crops[crop].sensitive_stage.name,
+                        "start": window.stage_start.isoformat(),
+                        "end": window.stage_end.isoformat(),
+                    },
+                },
+                "risk_summary": {
+                    "composite_score": None,
+                    "risk_level": None,
+                    "dominant_hazard": None,
+                    "confidence": None,
+                },
+                "breakdown": {
+                    "flood_risk": _unavailable({"resolution_m": 30}),
+                    "drought_risk": _drought_block(scores, crop, body.historical_years, self.cfg),
+                    "heat_stress": _unavailable({"resolution_km": 9}),
+                },
+                "seasonal_outlook": None,
+                "recommendation": None,
+                "notices": notices,
+                "metadata": {
+                    "model_version": versions.active_model_version,
+                    "data_version": versions.active_data_version,
+                    "historical_years": body.historical_years,
+                    "data_sources": DATA_SOURCES,
+                },
+            }
+
+            if principal.livemode:
+                # Read the plan here: users' sessions carry no plan, and keys' may be cached.
+                org = (
+                    await session.execute(
+                        text("SELECT plan, monthly_quota FROM tenant.organizations WHERE id = :o"),
+                        {"o": principal.org_id},
+                    )
+                ).one()
+                quota = plan_limits(org.plan, org.monthly_quota)[1]
+                if not await self.quota.consume(principal.org_id, quota):
+                    raise ProblemError(
+                        ErrorCode.QUOTA_EXCEEDED,
+                        "Your organization has used this month's report quota.",
+                    )
+            try:
+                await self._persist(
+                    session,
+                    principal,
+                    body,
+                    crop,
+                    report_id,
+                    cell,
+                    state,
+                    lga,
+                    season_start,
+                    match.bucket,
+                    versions,
+                    data,
+                    idempotency_key,
+                    digest,
+                    repeat,
+                )
+            except BaseException:
+                if principal.livemode:
+                    await self.quota.release(principal.org_id)
+                raise
+
+        # The caller gets full precision; the stored payload keeps 3 decimals only.
+        response: dict[str, Any] = json.loads(json.dumps(data))
+        response["location"]["latitude"] = body.latitude
+        response["location"]["longitude"] = body.longitude
+        response["metadata"]["processing_ms"] = round((time.perf_counter() - started) * 1000)
+        log.info(
+            "report.created",
+            report_id=report_id,
+            org_id=principal.org_id,
+            livemode=principal.livemode,
+        )
+        return response
+
+    async def _persist(
+        self,
+        session: AsyncSession,
+        principal: Principal,
+        body: RiskReportIn,
+        crop: Crop,
+        report_id: str,
+        cell: Any,
+        state: str,
+        lga: str,
+        season_start: date,
+        bucket: PlantingBucket,
+        versions: Any,
+        data: dict[str, Any],
+        idempotency_key: str | None,
+        digest: bytes,
+        repeat: bool,
+    ) -> None:
+        sealed = self.cipher.seal(principal.org_id, report_id, body.latitude, body.longitude)
+        retention = (
+            await session.execute(
+                text("SELECT coord_retention_days FROM tenant.organizations WHERE id = :o"),
+                {"o": principal.org_id},
+            )
+        ).scalar_one()
+        try:
+            await session.execute(
+                text(
+                    "INSERT INTO reports.risk_reports (id, org_id, livemode, created_by_key, created_by_user, "
+                    "client_reference, cell_id, state, lga, crop_type, season_start, planting_bucket, "
+                    "agri_year, hist_window, model_version, data_version, is_repeat_cell, "
+                    "idempotency_key, request_hash, payload) VALUES (:id, :o, :live, :key, :user, :ref, "
+                    ":cell, :state, :lga, :crop, :season, :bucket, :year, :window, :mv, :dv, :repeat, "
+                    ":idem, :hash, CAST(:payload AS jsonb))"
+                ),
+                {
+                    "id": report_id,
+                    "o": principal.org_id,
+                    "live": principal.livemode,
+                    "key": principal.key_id,
+                    "user": principal.user_id,
+                    "ref": body.client_reference,
+                    "cell": cell.cell_id,
+                    "state": state,
+                    "lga": lga,
+                    "crop": crop.value,
+                    "season": season_start,
+                    "bucket": bucket.value,
+                    "year": season_start.year,
+                    "window": body.historical_years,
+                    "mv": versions.active_model_version,
+                    "dv": versions.active_data_version,
+                    "repeat": repeat,
+                    "idem": idempotency_key,
+                    "hash": digest,
+                    "payload": json.dumps(data),
+                },
+            )
+        except IntegrityError as exc:
+            if "risk_reports_idempotency_idx" in str(exc.orig):
+                raise ProblemError(
+                    ErrorCode.IDEMPOTENCY_CONFLICT,
+                    "This Idempotency-Key was used by a concurrent request.",
+                ) from exc
+            raise
+        await session.execute(
+            text(
+                "INSERT INTO reports.report_requests (report_id, org_id, coords_enc, dek_enc, key_ref, purge_after) "
+                "VALUES (:id, :o, :c, :d, :k, :purge)"
+            ),
+            {
+                "id": report_id,
+                "o": principal.org_id,
+                "c": sealed.coords_enc,
+                "d": sealed.dek_enc,
+                "k": sealed.key_ref,
+                "purge": datetime.now(UTC) + timedelta(days=int(retention)),
+            },
+        )
+        event = (
+            "report_sandbox"
+            if not principal.livemode
+            else "report_repeat_cell"
+            if repeat
+            else "report_standard"
+        )
+        await session.execute(
+            text(
+                "INSERT INTO billing.usage_events (org_id, report_id, api_key_id, event_type, unit_price_kobo, "
+                "idempotency_ref) VALUES (:o, :id, :key, :e, :price, :id)"
+            ),
+            {
+                "o": principal.org_id,
+                "id": report_id,
+                "key": principal.key_id,
+                "e": event,
+                "price": UNIT_PRICE_KOBO,
+            },
+        )
+
+    # --- read -------------------------------------------------------------------------
+
+    async def get(self, principal: Principal, report_id: str) -> dict[str, Any]:
+        async with tenant_transaction(self.sessions, principal.org_id) as session:
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT payload, livemode, deleted_at FROM reports.risk_reports WHERE id = :id"
+                    ),
+                    {"id": report_id},
+                )
+            ).first()
+        # A test key sees test reports only, and a live key live ones (ADR-007).
+        if row is None or (principal.key_id is not None and row.livemode != principal.livemode):
+            raise ProblemError(ErrorCode.NOT_FOUND, "No such report in this organization.")
+        if row.deleted_at is not None:
+            raise ProblemError(
+                ErrorCode.GONE, "This report was deleted at the data controller's request."
+            )
+        payload: dict[str, Any] = row.payload
+        return payload
+
+    async def list(
+        self,
+        principal: Principal,
+        *,
+        limit: int,
+        cursor: str | None,
+        crop_type: str | None,
+        client_reference: str | None,
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        params: dict[str, Any] = {
+            "live": principal.livemode,
+            "limit": limit + 1,
+            "crop": crop_type,
+            "ref": client_reference,
+            "c_at": None,
+            "c_id": None,
+        }
+        if cursor:
+            try:
+                created, _, last_id = (
+                    base64.urlsafe_b64decode(cursor.encode()).decode().partition("|")
+                )
+                params["c_at"] = datetime.fromisoformat(created)
+                params["c_id"] = last_id
+            except ValueError as exc:
+                raise ProblemError(ErrorCode.VALIDATION_ERROR, "Invalid cursor.") from exc
+        async with tenant_transaction(self.sessions, principal.org_id) as session:
+            rows = (
+                await session.execute(
+                    text(
+                        "SELECT id, client_reference, created_at, crop_type, planting_bucket, cell_id, "
+                        "state, lga, composite_score, risk_level, "
+                        "payload->'breakdown'->'drought_risk'->>'score' AS drought_score "
+                        "FROM reports.risk_reports "
+                        "WHERE deleted_at IS NULL AND livemode = :live "
+                        "AND (CAST(:crop AS text) IS NULL OR crop_type = :crop) "
+                        "AND (CAST(:ref AS text) IS NULL OR client_reference = :ref) "
+                        "AND (CAST(:c_at AS timestamptz) IS NULL OR (created_at, id) < (:c_at, :c_id)) "
+                        "ORDER BY created_at DESC, id DESC LIMIT :limit"
+                    ),
+                    params,
+                )
+            ).all()
+        items = [
+            {
+                "report_id": r.id,
+                "client_reference": r.client_reference,
+                "created_at": r.created_at.isoformat().replace("+00:00", "Z"),
+                "crop_type": r.crop_type,
+                "planting_bucket": r.planting_bucket,
+                "h3_cell": r.cell_id,
+                "state": r.state,
+                "lga": r.lga,
+                "composite_score": r.composite_score,
+                "risk_level": r.risk_level,
+                "drought_score": None if r.drought_score is None else int(r.drought_score),
+            }
+            for r in rows[:limit]
+        ]
+        next_cursor = None
+        if len(rows) > limit:
+            last = rows[limit - 1]
+            # Opaque and URL-safe: the timestamp's "+00:00" would otherwise break in a query string.
+            next_cursor = base64.urlsafe_b64encode(
+                f"{last.created_at.isoformat()}|{last.id}".encode()
+            ).decode()
+        return items, next_cursor
