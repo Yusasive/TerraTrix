@@ -281,7 +281,7 @@ Freeze `model_version 1.0` inputs so the pipeline and API can be built against a
 | M0-D5 | Decisions on ARCHITECTURE §3 items C2 (planting buckets), C3 (historical windows), C8 (season key), Q-T3, Q-T4 | PO + DS | ✅ Done (24 Oct 2026): decisions recorded in `docs/methodology.md` §13 (30-year window only; maize SECOND kept; national SPI baseline; tie rule) |
 | M0-D6 | Reference location list: 50 points with expected bands (`pipeline/qa/reference_locations.csv`) | B | 🟡 Draft (24 Oct 2026): 50 points in `pipeline/qa/reference_locations.csv`; flood coordinates and expectations to verify (see `pipeline/qa/README.md`) |
 | M0-D7 | Crop list confirmed with at least 2 MFIs (PRD Q1) | PO | 🟡 Provisional (24 Oct 2026): six crops kept; confirmation from 2 MFIs outstanding |
-| Parallel | Repo, CI (lint, unit tests), Docker Compose, API skeleton with RFC 9457 errors and health endpoint, Alembic baseline, Next.js shell with brand tokens, identity module started | C, D, E | 🟡 Partial: done: repo, CI (lint, types, tests, audits, migrations; 24 Oct), Docker Compose, API skeleton, Alembic baseline, Next.js shell with brand tokens; to do: identity module |
+| Parallel | Repo, CI (lint, unit tests), Docker Compose, API skeleton with RFC 9457 errors and health endpoint, Alembic baseline, Next.js shell with brand tokens, identity module started | C, D, E | ✅ Done (25 Oct 2026): repo, CI, Docker Compose, API skeleton, Alembic baseline, Next.js shell with brand tokens, identity module (M1-C1, M1-D2) |
 
 ### 7.3 Exit criteria
 
@@ -312,55 +312,55 @@ A single-location risk report works end to end in **staging**, for any point in 
 
 **A. Data pipeline**
 
-| ID | Deliverable |
-|---|---|
-| M1-A1 | CHIRPS and ERA5-Land daily Tmax stored as Zarr (time-contiguous chunks) |
-| M1-A2 | H3 res-7 cell index with state, LGA, AEZ, cropland fraction, pixel mappings, `is_border`, `is_lga_split` |
-| M1-A3 | Copernicus DEM GLO-30 mosaic, hydro-conditioned; HAND, distance to river (Strahler ≥ 4), GSW 500 m occurrence |
-| M1-A4 | **Flood stack COG v1** (bands 1 to 4, band 5 nodata until Sentinel-1) |
-| M1-A5 | Fan-out to `cell_scores`, percentile tables, publish to staging Postgres via the publish protocol (ARCHITECTURE §8.9) as data_version `2026.12` |
-| M1-A6 | Pipeline runs as a Step Functions state machine in the pipeline account |
-| M1-A7 | Sentinel-1 change detection validated on a pilot tile (Lokoja confluence, 2022 season) |
+| ID | Deliverable | Status |
+|---|---|---|
+| M1-A1 | CHIRPS and ERA5-Land daily Tmax stored as Zarr (time-contiguous chunks) | 🟡 Partial: CHIRPS 1996–2025 done and ERA5-Land Tmax downloading, as yearly NetCDF (Zarr conversion to do) |
+| M1-A2 | H3 res-7 cell index with state, LGA, AEZ, cropland fraction, pixel mappings, `is_border`, `is_lga_split` | 🟡 Partial: provisional AEZ grid from rainfall (methodology R15); H3 index, admin areas, cropland to do |
+| M1-A3 | Copernicus DEM GLO-30 mosaic, hydro-conditioned; HAND, distance to river (Strahler ≥ 4), GSW 500 m occurrence | ⬜ Not started |
+| M1-A4 | **Flood stack COG v1** (bands 1 to 4, band 5 nodata until Sentinel-1) | ⬜ Not started |
+| M1-A5 | Fan-out to `cell_scores`, percentile tables, publish to staging Postgres via the publish protocol (ARCHITECTURE §8.9) as data_version `2026.12` | ⬜ Not started |
+| M1-A6 | Pipeline runs as a Step Functions state machine in the pipeline account | ⬜ Not started |
+| M1-A7 | Sentinel-1 change detection validated on a pilot tile (Lokoja confluence, 2022 season) | ⬜ Not started |
 
 **B. Methodology**
 
-| ID | Deliverable |
-|---|---|
-| M1-B1 | Normalization, sub-scores, composite with max-hazard floor, bands, confidence, reasons in `terratrix-scoring`, with property tests |
-| M1-B2 | Point flood scoring with quantile interpolation and missing-`INUND_FREQ` policy |
-| M1-B3 | QA gates (ARCHITECTURE §8.8) implemented and blocking |
-| M1-B4 | 20 golden report fixtures |
+| ID | Deliverable | Status |
+|---|---|---|
+| M1-B1 | Normalization, sub-scores, composite with max-hazard floor, bands, confidence, reasons in `terratrix-scoring`, with property tests | ✅ Done: scoring core with property tests; M0 decisions R16/R18 applied (24 Oct 2026) |
+| M1-B2 | Point flood scoring with quantile interpolation and missing-`INUND_FREQ` policy | ⬜ Not started |
+| M1-B3 | QA gates (ARCHITECTURE §8.8) implemented and blocking | ⬜ Not started |
+| M1-B4 | 20 golden report fixtures | ⬜ Not started |
 
 **C. Platform API**
 
-| ID | Deliverable |
-|---|---|
-| M1-C1 | Identity: signup, email verification, login, refresh rotation with reuse detection, password reset |
-| M1-C2 | Tenancy: organizations, memberships, roles; RLS on all tenant tables; tenant isolation test suite running in CI |
-| M1-C3 | API keys: create, hash, cache, revoke; scopes; rate limit (token bucket); monthly quota counter |
-| M1-C4 | `POST /risk-report`, `GET /risk-report/{id}`, `GET /risk-reports`, `GET /crops`, `GET /coverage`, `GET /health` |
-| M1-C5 | Envelope encryption of coordinates, `report_requests` with `purge_after` |
-| M1-C6 | Usage event in the same transaction as the report |
-| M1-C7 | Default policy rules applied; `policy_version` stored |
-| M1-C8 | PII detection on `client_reference`; log redaction middleware; Sentry scrubber |
-| M1-C9 | `Idempotency-Key` support (FR-1.8, pulled forward because SDK retries depend on it) |
+| ID | Deliverable | Status |
+|---|---|---|
+| M1-C1 | Identity: signup, email verification, login, refresh rotation with reuse detection, password reset | ✅ Done (25 Oct 2026): `/api/v1/auth/*`, `/me`; Argon2id, RS256 JWT, refresh rotation with reuse detection, rate limits, breach check |
+| M1-C2 | Tenancy: organizations, memberships, roles; RLS on all tenant tables; tenant isolation test suite running in CI | 🟡 Partial: organizations and memberships with forced RLS, isolation tests in CI; role checks and RLS on later tables to do |
+| M1-C3 | API keys: create, hash, cache, revoke; scopes; rate limit (token bucket); monthly quota counter | ⬜ Not started |
+| M1-C4 | `POST /risk-report`, `GET /risk-report/{id}`, `GET /risk-reports`, `GET /crops`, `GET /coverage`, `GET /health` | 🟡 Partial: `/health`, `/crops`, `/coverage` done; report endpoints to do |
+| M1-C5 | Envelope encryption of coordinates, `report_requests` with `purge_after` | ⬜ Not started |
+| M1-C6 | Usage event in the same transaction as the report | ⬜ Not started |
+| M1-C7 | Default policy rules applied; `policy_version` stored | ⬜ Not started |
+| M1-C8 | PII detection on `client_reference`; log redaction middleware; Sentry scrubber | 🟡 Partial: log redaction done; PII detection, Sentry to do |
+| M1-C9 | `Idempotency-Key` support (FR-1.8, pulled forward because SDK retries depend on it) | ⬜ Not started |
 
 **D. Dashboard**
 
-| ID | Deliverable |
-|---|---|
-| M1-D1 | Revised mockups aligned with PRD (ARCHITECTURE §14.6) approved by PO |
-| M1-D2 | Login, signup, verify, reset via BFF |
-| M1-D3 | Map explorer: Protomaps basemap, click or type coordinates, crop picker, report panel against staging |
-| M1-D4 | Report detail page with evidence charts (rainfall history, heat days) |
+| ID | Deliverable | Status |
+|---|---|---|
+| M1-D1 | Revised mockups aligned with PRD (ARCHITECTURE §14.6) approved by PO | ⬜ Not started |
+| M1-D2 | Login, signup, verify, reset via BFF | ✅ Done (25 Oct 2026): sign-in, sign-up, confirm email, reset via Server Actions; httpOnly cookies; silent refresh in `proxy.ts` |
+| M1-D3 | Map explorer: Protomaps basemap, click or type coordinates, crop picker, report panel against staging | ⬜ Not started |
+| M1-D4 | Report detail page with evidence charts (rainfall history, heat days) | ⬜ Not started |
 
 **E. Infra**
 
-| ID | Deliverable |
-|---|---|
-| M1-E1 | Staging stack via Terraform: VPC, ALB + WAF, ECS, RDS + PostGIS, Redis, SQS, S3, KMS, Secrets Manager |
-| M1-E2 | CI/CD: PR checks, merge → staging deploy, smoke tests, golden reports, reference locations |
-| M1-E3 | OpenTelemetry → X-Ray, structured logs, Sentry, API health dashboard |
+| ID | Deliverable | Status |
+|---|---|---|
+| M1-E1 | Staging stack via Terraform: VPC, ALB + WAF, ECS, RDS + PostGIS, Redis, SQS, S3, KMS, Secrets Manager | ⬜ Not started |
+| M1-E2 | CI/CD: PR checks, merge → staging deploy, smoke tests, golden reports, reference locations | 🟡 Partial: PR checks (lint, types, tests, audits, migrations) done; deploys and smoke tests to do |
+| M1-E3 | OpenTelemetry → X-Ray, structured logs, Sentry, API health dashboard | 🟡 Partial: structured JSON logs done; tracing, Sentry, dashboard to do |
 
 ### 8.3 Exit criteria
 

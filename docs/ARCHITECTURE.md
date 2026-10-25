@@ -1024,6 +1024,7 @@ sequenceDiagram
 - Refresh token rotation with reuse detection: reuse of an old refresh token revokes the whole token family and logs `auth.refresh_reuse_detected`.
 - MFA (TOTP): login returns `mfa_required` with a short-lived challenge token; secret stored encrypted with KMS.
 - OAuth (Google/Microsoft): Authorization Code + PKCE, handled by the API; the BFF only relays the callback.
+- **As built (25 Oct 2026, M1-C1/D2):** the sign-in forms are Next.js Server Actions rather than `/bff/auth/*` routes; Next.js rejects Server Actions whose `Origin` does not match the host, which gives the same CSRF protection. Token refresh happens in `proxy.ts` (Next.js 16's renamed middleware) on any page request, so `tt_rt` uses path `/` instead of `/bff/auth/refresh`; it stays httpOnly, `SameSite=Lax` and is only ever sent to the dashboard server. The generic `/bff/api/*` proxy with `X-TT-CSRF` arrives with the first client-side data fetching.
 
 ### 12.4 API key lifecycle
 

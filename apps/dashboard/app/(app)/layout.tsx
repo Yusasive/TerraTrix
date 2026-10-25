@@ -5,9 +5,12 @@ import { ApiStatus } from "@/components/shell/api-status";
 import { MobileNav } from "@/components/shell/mobile-nav";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
+import { requireUser } from "@/lib/auth/session";
 
-// Sessions and the test-mode toggle land with auth (M1-D2); until then this shell is local-only.
-export default function AppLayout({ children }: { children: ReactNode }) {
+// Every app page needs a session. proxy.ts redirects early, but the layout checks too:
+// it must not rely on proxy alone (Next.js data-security guidance).
+export default async function AppLayout({ children }: { children: ReactNode }) {
+  const me = await requireUser();
   return (
     <div className="flex min-h-dvh">
       <a
@@ -24,7 +27,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         }
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar envLabel="Local" />
+        <Topbar envLabel="Local" me={me} />
         <main id="main" className="flex-1 px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">
           <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>

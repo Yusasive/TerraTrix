@@ -1,9 +1,57 @@
 import "server-only";
 
 /** Server-side API access. The browser never calls the API directly (ADR-008). */
-const API_URL = process.env.TT_API_URL ?? "http://localhost:8000";
+export const API_URL = process.env.TT_API_URL ?? "http://localhost:8000";
 
 export type Health = { status: string; service: string; release: string; model_version: string };
+
+/** RFC 9457 problem body returned by the API on every error. */
+export type Problem = {
+  status: number;
+  title: string;
+  detail: string;
+  error_code: string;
+  errors?: { field: string | null; message: string }[];
+};
+
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; problem: Problem };
+
+const UNREACHABLE: Problem = {
+  status: 503,
+  title: "Service unavailable",
+  detail: "TerraTrix is not reachable right now. Try again in a moment.",
+  error_code: "service_unavailable",
+};
+
+/** JSON request to the API. Never throws: network failures become a 503 problem. */
+export async function apiRequest<T>(
+  path: string,
+  init: { method?: string; body?: unknown; accessToken?: string } = {},
+): Promise<ApiResult<T>> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (init.body !== undefined) headers["Content-Type"] = "application/json";
+  if (init.accessToken) headers.Authorization = `Bearer ${init.accessToken}`;
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method: init.method ?? (init.body === undefined ? "GET" : "POST"),
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    return { ok: false, problem: UNREACHABLE };
+  }
+  if (res.status === 204) return { ok: true, data: undefined as T };
+  const body: unknown = await res.json().catch(() => null);
+  if (res.ok) return { ok: true, data: body as T };
+  const problem = body && typeof body === "object" && "error_code" in body ? (body as Problem) : null;
+  return {
+    ok: false,
+    problem: problem ?? { ...UNREACHABLE, status: res.status, detail: "Something went wrong. Try again." },
+  };
+}
 
 export async function getHealth(): Promise<Health | null> {
   try {

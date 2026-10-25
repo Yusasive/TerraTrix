@@ -3,9 +3,11 @@ import Link from "next/link";
 
 import { LogoMark } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
+import { UserMenu } from "@/components/shell/user-menu";
 import { Input } from "@/components/ui/input";
+import type { Me } from "@/lib/auth/session";
 
-export function Topbar({ envLabel }: { envLabel: string }) {
+export function Topbar({ envLabel, me }: { envLabel: string; me: Me }) {
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur">
       <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
@@ -26,9 +28,12 @@ export function Topbar({ envLabel }: { envLabel: string }) {
             className="pl-9"
           />
         </form>
-        <Badge tone="warning" className="ml-auto hidden sm:inline-flex">
-          {envLabel}
-        </Badge>
+        <div className="ml-auto flex items-center gap-3">
+          <Badge tone="warning" className="hidden sm:inline-flex">
+            {envLabel}
+          </Badge>
+          <UserMenu me={me} />
+        </div>
       </div>
     </header>
   );

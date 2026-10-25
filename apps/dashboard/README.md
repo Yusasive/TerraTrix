@@ -14,6 +14,16 @@ pnpm dashboard                                               # http://localhost:
 
 `pnpm dashboard:check` runs the type check and lint; `pnpm dashboard:build` makes a production build.
 
+## Sign-in
+
+Pages under `app/(auth)/` (login, signup, verify-email, forgot-password, reset-password) call the
+API from Server Actions in `app/(auth)/actions.ts`, which store the tokens as httpOnly cookies
+(`lib/auth/cookies.ts`). `proxy.ts` sends signed-out visitors to `/login` and silently refreshes
+an expired access cookie. Every app page also checks the session itself (`requireUser`).
+
+Locally, emails (confirmation, password reset) are printed in the API's terminal: open the link
+from there.
+
 ## Layout
 
 - `styles/tokens.css`: brand colours from the brand guide (ARCHITECTURE §14.6). `app/globals.css` maps them to Tailwind and shadcn/ui names (`bg-forest`, `text-risk-high-fg`, …).
