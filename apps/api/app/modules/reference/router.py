@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.core.config import get_settings
+from app.modules.access.router import Caller
 from app.modules.reference.schemas import CoverageOut, CropOut, CropsOut, HealthOut
 from terratrix_scoring import load_config
 
@@ -24,7 +25,8 @@ async def health() -> HealthOut:
 
 
 @router.get("/crops", response_model=CropsOut)
-async def crops() -> CropsOut:
+async def crops(_: Caller) -> CropsOut:
+    """Requires an API key or a signed-in user (TRD §20.2)."""
     # Crop calendars by zone are added once calendars/v1.0.yaml lands (M0-D1).
     cfg = load_config(get_settings().default_model_version)
     return CropsOut(

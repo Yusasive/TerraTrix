@@ -27,6 +27,8 @@ class ErrorCode(StrEnum):
     INVALID_TOKEN = "invalid_token"  # noqa: S105 - an error code, not a secret
     WEAK_PASSWORD = "weak_password"  # noqa: S105 - an error code, not a secret
     INSUFFICIENT_SCOPE = "insufficient_scope"
+    FORBIDDEN = "forbidden"
+    DPA_REQUIRED = "dpa_required"
     NOT_FOUND = "not_found"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     IDEMPOTENCY_CONFLICT = "idempotency_conflict"
@@ -50,6 +52,8 @@ _STATUS_FOR: dict[ErrorCode, int] = {
     ErrorCode.INVALID_TOKEN: 400,
     ErrorCode.WEAK_PASSWORD: 422,
     ErrorCode.INSUFFICIENT_SCOPE: 403,
+    ErrorCode.FORBIDDEN: 403,
+    ErrorCode.DPA_REQUIRED: 403,
     ErrorCode.NOT_FOUND: 404,
     ErrorCode.METHOD_NOT_ALLOWED: 405,
     ErrorCode.IDEMPOTENCY_CONFLICT: 409,

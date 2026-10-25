@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import AsyncIterator
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from alembic import command
@@ -26,7 +28,10 @@ TEST_DB = f"{PG}/terratrix_test"
 APP_URL = f"postgresql+asyncpg://tt_app:tt_app@{TEST_DB}"
 MIGRATOR_URL = f"postgresql+asyncpg://terratrix:terratrix@{TEST_DB}"
 REDIS_URL = os.environ.get("TT_TEST_REDIS", "redis://localhost:6379/15")
-TENANT_TABLES = "tenant.email_tokens, tenant.refresh_tokens, tenant.memberships, tenant.users, tenant.organizations"
+TENANT_TABLES = (
+    "tenant.api_keys, tenant.email_tokens, tenant.refresh_tokens, tenant.memberships, "
+    "tenant.users, tenant.organizations"
+)
 
 
 @pytest.fixture
@@ -115,3 +120,43 @@ async def api(
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             yield c
+
+
+@pytest.fixture
+async def owner(api: AsyncClient, outbox: MemoryEmailSender) -> dict[str, str]:
+    """A verified, signed-in organization owner: access token, org and user ids."""
+    password = "a long enough passphrase"
+    body = {
+        "email": "owner@first.example",
+        "password": password,
+        "name": "Owner One",
+        "organization_name": "First MFB",
+        "organization_type": "mfb",
+    }
+    assert (await api.post("/api/v1/auth/signup", json=body)).status_code == 202
+    token = unquote(re.search(r"\?token=(\S+)", outbox.sent[-1].body).group(1))  # type: ignore[union-attr]
+    assert (await api.post("/api/v1/auth/verify-email", json={"token": token})).status_code == 204
+    session = (
+        await api.post("/api/v1/auth/login", json={"email": body["email"], "password": password})
+    ).json()
+    return {
+        "access_token": session["access_token"],
+        "org_id": session["organization"]["organization_id"],
+        "user_id": session["user"]["id"],
+    }
+
+
+MigratorSql = Callable[..., Awaitable[None]]
+
+
+@pytest.fixture
+def migrator_sql(migrated_db: None) -> MigratorSql:
+    """Run SQL as the schema owner, for test setup the API has no endpoint for yet."""
+
+    async def run(sql: str, **params: object) -> None:
+        engine = create_async_engine(MIGRATOR_URL)
+        async with engine.begin() as conn:
+            await conn.execute(text(sql), params)
+        await engine.dispose()
+
+    return run

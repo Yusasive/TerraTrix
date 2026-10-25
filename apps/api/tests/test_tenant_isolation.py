@@ -100,6 +100,6 @@ async def test_app_role_cannot_bypass_rls(app_db_url: str) -> None:
                     "WHERE n.nspname = 'tenant' AND c.relforcerowsecurity"
                 )
             )
-            assert {r[0] for r in forced} == {"organizations", "memberships"}
+            assert {r[0] for r in forced} == {"organizations", "memberships", "api_keys"}
     finally:
         await engine.dispose()

@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     login_attempts_per_ip: int = 50
     login_window_seconds: int = 900
 
+    # ADR-007: live and test keys are only accepted on their own host. Empty lists
+    # (local runs) skip the check; deployed environments set both.
+    live_api_hosts: list[str] = []
+    sandbox_api_hosts: list[str] = []
+
     @property
     def is_deployed(self) -> bool:
         return self.env in {Environment.STAGING, Environment.PRODUCTION}

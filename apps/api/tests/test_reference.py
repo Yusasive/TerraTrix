@@ -23,8 +23,15 @@ async def test_safe_incoming_request_id_is_echoed(client: AsyncClient) -> None:
     assert has_prefix(unsafe.headers["X-Request-ID"], IdPrefix.REQUEST)
 
 
-async def test_crops(client: AsyncClient) -> None:
-    body = (await client.get("/api/v1/crops")).json()
+async def test_crops_requires_authentication(client: AsyncClient) -> None:
+    resp = await client.get("/api/v1/crops")
+    assert resp.status_code == 401
+    assert resp.json()["error_code"] == "unauthenticated"
+
+
+async def test_crops(api: AsyncClient, owner: dict[str, str]) -> None:
+    headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    body = (await api.get("/api/v1/crops", headers=headers)).json()
     assert body["model_version"] == "1.0"
     assert {c["type"] for c in body["crops"]} == {
         "maize",

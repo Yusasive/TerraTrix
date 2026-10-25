@@ -12,6 +12,9 @@ from app.core.db import create_engine, create_sessionmaker
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.modules.access.limits import QuotaCounter, TokenBucket
+from app.modules.access.router import router as access_router
+from app.modules.access.service import AccessService
 from app.modules.identity.email import ConsoleEmailSender, EmailSender
 from app.modules.identity.ratelimit import AttemptLimiter
 from app.modules.identity.router import router as identity_router
@@ -51,6 +54,9 @@ def create_app(
             http=http,
             limiter=AttemptLimiter(redis),
         )
+        app.state.access = AccessService(
+            sessions=sessions, redis=redis, bucket=TokenBucket(redis), quota=QuotaCounter(redis)
+        )
         try:
             yield
         finally:
@@ -71,6 +77,7 @@ def create_app(
     install_error_handlers(app)
     app.include_router(reference_router)
     app.include_router(identity_router)
+    app.include_router(access_router)
     return app
 
 
