@@ -12,6 +12,9 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from itertools import pairwise
 
+import numpy as np
+import numpy.typing as npt
+
 QUANTILE_POINTS = 101
 
 
@@ -56,3 +59,35 @@ def percentile_from_quantiles(
         pct = (lo - 1) + (value - q0) / (q1 - q0)
 
     return 100.0 - pct if inverted else pct
+
+
+def quantiles_of(values: npt.ArrayLike) -> list[float]:
+    """The 101-point quantile array (0th to 100th percentile) of a population, NaN ignored."""
+    v = np.asarray(values, dtype=np.float64)
+    v = v[np.isfinite(v)]
+    if v.size == 0:
+        raise ValueError("no finite values to build quantiles from")
+    return [float(x) for x in np.percentile(v, np.arange(QUANTILE_POINTS))]
+
+
+def percentiles_from_quantiles(
+    values: npt.ArrayLike, quantiles: Sequence[float], *, inverted: bool = False
+) -> npt.NDArray[np.float64]:
+    """Vectorized `percentile_from_quantiles`: same rules, NaN in gives NaN out."""
+    q = np.asarray(quantiles, dtype=np.float64)
+    v = np.asarray(values, dtype=np.float64)
+    n = len(q)
+    lo = np.searchsorted(q, v, side="left")
+    hi = np.searchsorted(q, v, side="right")
+
+    lo_c = np.clip(lo, 1, n - 1)
+    q0, q1 = q[lo_c - 1], q[lo_c]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        between = (lo_c - 1) + (v - q0) / (q1 - q0)
+    pct = np.select(
+        [lo == n, (hi == 0) | (lo == 0), hi == n, lo != hi],
+        [100.0, 0.0, 100.0, (lo + hi - 1) / 2],
+        default=between,
+    )
+    out = 100.0 - pct if inverted else pct
+    return np.asarray(np.where(np.isnan(v), np.nan, out), dtype=np.float64)

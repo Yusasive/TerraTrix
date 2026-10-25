@@ -1,0 +1,374 @@
+"""Normalize, fan out and publish a data version (ARCHITECTURE §8.7 to §8.9, stages 6, 7, 9).
+
+1. Percentile tables: 101 quantiles per indicator over the normalization population
+   (every cell counts once). Until ESA WorldCover is ingested the population is all
+   land cells, not cropland only; the data version's lineage says so.
+2. Drought sub-score per CHIRPS pixel with terratrix_scoring.subscore (the same code
+   the API uses), then fanned out to H3 cells through chirps_px.
+3. Load into Postgres: grid cells and boundaries (upsert), the data version, a new
+   cell_scores partition (attached), percentile tables; QA checks; then switch
+   system_config to the new version in one transaction. Data versions are immutable.
+
+Heat and flood are added as their pipelines land; their columns stay NULL until then.
+The task connects as the owner of the ref tables (creating and attaching a
+partition needs ownership): the local superuser here, tt_publisher in AWS.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import re
+from dataclasses import dataclass, field
+from itertools import pairwise
+from pathlib import Path
+from typing import Any
+
+import asyncpg
+import numpy as np
+import pandas as pd
+import shapely
+import xarray as xr
+import yaml
+
+from terratrix_pipeline.ingest.boundaries import SOURCE as BOUNDARY_SOURCE
+from terratrix_pipeline.ingest.boundaries import Boundaries
+from terratrix_scoring import Crop, Hazard, ModelConfig, PlantingBucket, band_for, subscore
+from terratrix_scoring.config import packaged_text
+from terratrix_scoring.normalize import percentiles_from_quantiles, quantiles_of
+from terratrix_scoring.subscore import IndicatorInput
+
+log = logging.getLogger(__name__)
+
+# Rainfall-stage indicators published per cell: the drought set plus RX5DAY (flood input).
+RAINFALL_INDICATORS = (
+    "DRT_FREQ",
+    "DRY_SPELLS",
+    "CDD_MAX",
+    "ONSET_SD",
+    "RAIN_SEASON",
+    "RAIN_TREND",
+    "RX5DAY",
+)
+TREND_P = {"RAIN_TREND": "RAIN_TREND_P"}
+
+
+class QAError(RuntimeError):
+    pass
+
+
+@dataclass
+class Prepared:
+    quantiles: dict[str, list[float]]
+    rows: list[tuple[Any, ...]]
+    qa: dict[str, Any] = field(default_factory=dict)
+
+
+def _clean(x: float | None) -> float | None:
+    """JSON-safe number: NaN and missing become null."""
+    return None if x is None or not math.isfinite(x) else round(float(x), 4)
+
+
+def prepare(
+    cells: pd.DataFrame,
+    rainfall: xr.Dataset,
+    cfg: ModelConfig,
+    *,
+    data_version: str,
+    crop: Crop,
+    bucket: PlantingBucket,
+    window: int,
+) -> Prepared:
+    pixels = cells["chirps_px"].to_numpy()
+    flat = {
+        code: rainfall[code].values.ravel()
+        for code in (*RAINFALL_INDICATORS, *TREND_P.values(), "ONSET_FOUND_SHARE")
+    }
+
+    # 1. Quantiles over the population: each cell counts once.
+    quantiles = {code: quantiles_of(flat[code][pixels]) for code in RAINFALL_INDICATORS}
+
+    # 2. Per used pixel: percentiles and the drought sub-score.
+    used = np.unique(pixels)
+    pct = {
+        code: percentiles_from_quantiles(
+            flat[code][used], quantiles[code], inverted=code in cfg.inverted
+        )
+        for code in RAINFALL_INDICATORS
+    }
+    drought_codes = list(cfg.subscores[Hazard.DROUGHT])
+    pixel_score: dict[int, int] = {}
+    pixel_json: dict[int, tuple[str, str]] = {}
+    for i, px in enumerate(used):
+        inputs: dict[str, IndicatorInput | None] = {}
+        for code in drought_codes:
+            p = float(pct[code][i])
+            if math.isfinite(p):
+                p_trend = float(flat[TREND_P[code]][px]) if code in TREND_P else None
+                inputs[code] = IndicatorInput(percentile=p, trend_p_value=_clean(p_trend))
+        if inputs:
+            pixel_score[int(px)] = subscore(Hazard.DROUGHT, inputs, cfg).score
+        indicators = {
+            "values": {code: _clean(flat[code][px]) for code in RAINFALL_INDICATORS},
+            "percentiles": {code: _clean(pct[code][i]) for code in RAINFALL_INDICATORS},
+            "trend_p": {code: _clean(flat[src][px]) for code, src in TREND_P.items()},
+            "chirps_px": int(px),
+        }
+        confidence = {"onset_found_share": _clean(flat["ONSET_FOUND_SHARE"][px])}
+        pixel_json[int(px)] = (json.dumps(indicators), json.dumps(confidence))
+
+    # 3. Fan out to cells.
+    rows = []
+    missing = 0
+    for cell_id, px in zip(cells["cell_id"], pixels, strict=True):
+        score = pixel_score.get(int(px))
+        if score is None:
+            missing += 1
+            continue
+        ind, conf = pixel_json[int(px)]
+        rows.append(
+            (
+                data_version,
+                cell_id,
+                crop.value,
+                bucket.value,
+                window,
+                cfg.model_version,
+                score,
+                None,
+                None,
+                ind,
+                conf,
+            )
+        )
+
+    scores = np.array([r[6] for r in rows])
+    qa = {
+        "cells": len(cells),
+        "scored_cells": len(rows),
+        "unscored_cells": missing,
+        "drought_score": {
+            "min": int(scores.min()),
+            "median": float(np.median(scores)),
+            "max": int(scores.max()),
+        },
+        "drought_band_share": {
+            level.value: round(
+                float(np.mean([band_for(int(s), cfg.bands) == level for s in scores])), 4
+            )
+            for level in cfg.bands
+        },
+    }
+    return Prepared(quantiles=quantiles, rows=rows, qa=qa)
+
+
+def check(prepared: Prepared) -> None:
+    """Blocking QA gates (§8.8) that apply to what this version contains."""
+    problems = []
+    if prepared.qa["unscored_cells"]:
+        problems.append(f"{prepared.qa['unscored_cells']} cells have no drought score")
+    if not all(0 <= r[6] <= 100 for r in prepared.rows):
+        problems.append("drought scores outside 0..100")
+    for code, q in prepared.quantiles.items():
+        if len(q) != 101 or any(b < a for a, b in pairwise(q)):
+            problems.append(f"{code}: invalid quantiles")
+    if problems:
+        raise QAError("; ".join(problems))
+
+
+def reference_check(
+    prepared: Prepared, cells: pd.DataFrame, reference_csv: Path, cfg: ModelConfig
+) -> dict[str, Any]:
+    """Drought expectations at the QA reference locations (informational while rows are draft)."""
+    import csv
+
+    import h3
+
+    by_cell = {r[1]: r[6] for r in prepared.rows}
+    results: list[dict[str, Any]] = []
+    with reference_csv.open(encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            if not row["drought"]:
+                continue
+            cell = h3.latlng_to_cell(float(row["latitude"]), float(row["longitude"]), 7)
+            score = by_cell.get(cell)
+            band = band_for(score, cfg.bands).value if score is not None else None
+            results.append(
+                {
+                    "id": row["id"],
+                    "name": row["name"],
+                    "score": score,
+                    "band": band,
+                    "expected": row["drought"],
+                    "ok": band in row["drought"].split("|"),
+                }
+            )
+    passed = sum(r["ok"] for r in results)
+    return {
+        "drought_expectations": len(results),
+        "passed": passed,
+        "failed": [r for r in results if not r["ok"]],
+    }
+
+
+def _partition(data_version: str) -> str:
+    return "cell_scores_" + re.sub(r"[^0-9a-zA-Z]", "_", data_version).lower()
+
+
+async def load(
+    dsn: str,
+    *,
+    data_version: str,
+    cfg: ModelConfig,
+    calendar_version: str,
+    cells: pd.DataFrame,
+    boundaries: Boundaries,
+    prepared: Prepared,
+    lineage: dict[str, Any],
+    crop: Crop,
+    bucket: PlantingBucket,
+    window: int,
+    activate: bool = True,
+) -> None:
+    conn = await asyncpg.connect(dsn)
+    try:
+        if await conn.fetchval("SELECT 1 FROM ref.data_versions WHERE version = $1", data_version):
+            raise QAError(f"data version {data_version} already exists; versions are immutable")
+
+        async with conn.transaction():
+            config = yaml.safe_load(packaged_text(f"v{cfg.model_version}.yaml"))
+            calendars = yaml.safe_load(packaged_text(f"calendars/v{calendar_version}.yaml"))
+            await conn.execute(
+                "INSERT INTO ref.model_versions (version, config, calendars) VALUES ($1, $2, $3) "
+                "ON CONFLICT (version) DO NOTHING",
+                cfg.model_version,
+                json.dumps(config),
+                json.dumps(calendars),
+            )
+
+            # Boundaries and cells are replaced/upserted: they are not versioned.
+            await conn.execute("DELETE FROM ref.admin_boundaries")
+            areas: list[tuple[str, str, str | None, Any]] = [
+                ("country", "Nigeria", None, boundaries.country)
+            ]
+            areas += [("state", a.name, None, a.geometry) for a in boundaries.states]
+            areas += [("lga", a.name, a.state, a.geometry) for a in boundaries.lgas]
+            await conn.executemany(
+                "INSERT INTO ref.admin_boundaries (level, name, state, geom, source) "
+                "VALUES ($1, $2, $3, ST_Multi(ST_GeomFromText($4, 4326))::geography, $5)",
+                [
+                    (lvl, name, state, shapely.to_wkt(geom, rounding_precision=6), BOUNDARY_SOURCE)
+                    for lvl, name, state, geom in areas
+                ],
+            )
+            await conn.execute(
+                "CREATE TEMP TABLE cells_in (cell_id text, lat float8, lon float8, wkt text, state text, "
+                "lga text, aez text, chirps_px int, era5_px int, is_border bool, is_lga_split bool) ON COMMIT DROP"
+            )
+            await conn.copy_records_to_table(
+                "cells_in",
+                records=cells[
+                    [
+                        "cell_id",
+                        "lat",
+                        "lon",
+                        "boundary_wkt",
+                        "state",
+                        "lga",
+                        "aez",
+                        "chirps_px",
+                        "era5_px",
+                        "is_border",
+                        "is_lga_split",
+                    ]
+                ].itertuples(index=False, name=None),
+            )
+            await conn.execute("""
+                INSERT INTO ref.grid_cells (cell_id, centroid, boundary, state, lga, aez,
+                                            chirps_px, era5_px, is_border, is_lga_split)
+                SELECT cell_id, ST_SetSRID(ST_MakePoint(lon, lat), 4326)::geography,
+                       ST_GeogFromText('SRID=4326;' || wkt), state, lga, aez,
+                       chirps_px, era5_px, is_border, is_lga_split
+                FROM cells_in
+                ON CONFLICT (cell_id) DO UPDATE SET
+                    centroid = EXCLUDED.centroid, boundary = EXCLUDED.boundary, state = EXCLUDED.state,
+                    lga = EXCLUDED.lga, aez = EXCLUDED.aez, chirps_px = EXCLUDED.chirps_px,
+                    era5_px = EXCLUDED.era5_px, is_border = EXCLUDED.is_border,
+                    is_lga_split = EXCLUDED.is_lga_split""")
+
+            await conn.execute(
+                "INSERT INTO ref.data_versions (version, model_version, lineage, qa_report) VALUES ($1, $2, $3, $4)",
+                data_version,
+                cfg.model_version,
+                json.dumps(lineage),
+                json.dumps(prepared.qa),
+            )
+            await conn.executemany(
+                "INSERT INTO ref.percentile_tables "
+                "(data_version, indicator, crop_type, planting_bucket, hist_window, quantiles) "
+                "VALUES ($1, $2, $3, $4, $5, $6)",
+                [
+                    (data_version, code, crop.value, bucket.value, window, q)
+                    for code, q in prepared.quantiles.items()
+                ],
+            )
+
+            partition = _partition(data_version)
+            await conn.execute(
+                f"CREATE TABLE ref.{partition} (LIKE ref.cell_scores INCLUDING DEFAULTS INCLUDING CONSTRAINTS)"
+            )
+            await conn.copy_records_to_table(
+                partition,
+                schema_name="ref",
+                columns=[
+                    "data_version",
+                    "cell_id",
+                    "crop_type",
+                    "planting_bucket",
+                    "hist_window",
+                    "model_version",
+                    "drought_score",
+                    "heat_score",
+                    "flood_cell_score",
+                    "indicators",
+                    "confidence_parts",
+                ],
+                records=prepared.rows,
+            )
+            await conn.execute(
+                f"ALTER TABLE ref.cell_scores ATTACH PARTITION ref.{partition} FOR VALUES IN ('{data_version}')"
+            )
+
+            # Smoke check before switching: every cell is served.
+            served = await conn.fetchval(
+                "SELECT count(*) FROM ref.grid_cells g JOIN ref.cell_scores s ON s.cell_id = g.cell_id "
+                "WHERE s.data_version = $1",
+                data_version,
+            )
+            if served != len(cells):
+                raise QAError(f"smoke check: {served} cells served, expected {len(cells)}")
+
+            if activate:
+                await conn.execute(
+                    "INSERT INTO ref.system_config (id, active_model_version, active_data_version) "
+                    "VALUES (true, $1, $2) ON CONFLICT (id) DO UPDATE SET "
+                    "active_model_version = EXCLUDED.active_model_version, "
+                    "active_data_version = EXCLUDED.active_data_version, updated_at = now()",
+                    cfg.model_version,
+                    data_version,
+                )
+                await conn.execute(
+                    "UPDATE ref.data_versions SET published_at = now() WHERE version = $1",
+                    data_version,
+                )
+        await conn.execute(f"ANALYZE ref.{_partition(data_version)}")
+    finally:
+        await conn.close()
+
+
+def dsn_default() -> str:
+    return "postgresql://terratrix:terratrix@localhost:5433/terratrix"
+
+
+__all__ = ["Prepared", "QAError", "check", "load", "prepare", "reference_check"]

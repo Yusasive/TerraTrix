@@ -12,6 +12,8 @@ Offline jobs that turn open climate and terrain data into indicator and score ta
 | `uv run tt-pipeline build-aez` | Agro-ecological zone of every CHIRPS pixel from the rainfall growing period (methodology §4.1), checked against the QA reference zones | `data/derived/aez/aez_v1.0.nc`, `.png` map, `_reference.txt` agreement report |
 | `uv run tt-pipeline compute-rainfall --years 1996-2025` | Rainfall indicators for maize MAIN (or `--crop`, `--bucket`) at every CHIRPS pixel, windows moved by each year's onset; keeps per-year onsets | `data/derived/indicators/<crop>_<bucket>_<n>y_rainfall.nc` + maps, distributions, summary |
 | `uv run tt-pipeline compute-heat --years 1996-2025 --rainfall data/derived/indicators/maize_MAIN_30y_rainfall.nc` | Heat indicators at every ERA5-Land pixel over the crop's sensitive stage, using the rainfall run's onsets; plus R14 diagnostics (stage mean Tmax, days > 33 °C) | `data/derived/indicators/<crop>_<bucket>_<n>y_heat.nc` + maps, distributions, summary |
+| `uv run tt-pipeline build-cells` | H3 res-7 cell index (≈193k cells, Nigeria + 1 km): state, LGA, AEZ, CHIRPS/ERA5 pixel, border and LGA-split flags. Downloads boundaries first if missing: run `boundaries.download` (see below) | `data/derived/cells/cells_res7.csv.gz` |
+| `uv run tt-pipeline publish --data-version 2026.10-dev1 --rainfall data/derived/indicators/maize_MAIN_30y_rainfall.nc` | Percentile tables, drought scores per pixel fanned out to cells, load into Postgres as a new immutable data version (own `cell_scores` partition), QA gates, then switch the API to it | `ref.*` tables |
 
 `data/` is git-ignored. Downloads resume at the first missing year; a year is written only when
 complete.
@@ -28,6 +30,8 @@ subset Nigeria server-side, but was slower: about 3 minutes per month in a test.
   accepted on the CDS on 24 Oct 2026. Attribution required wherever the data or derived scores
   appear: "Contains modified Copernicus Climate Change Service information [year]", citing
   DOI 10.24381/cds.e9c9c792. Downloads need a CDS API key in `~/.cdsapirc` (never commit it).
+- Administrative boundaries: geoBoundaries gbOpen NGA from GRID3 (2022), **CC BY 4.0**; credit
+  geoBoundaries and GRID3. Pinned release `9469f09` (`terratrix_pipeline.ingest.boundaries`).
 - CHIRPS: free to use; confirm the exact terms on the CHC website and record them in the data
   licences doc (W2). Cite Funk et al. (2015) in the methodology and API docs.
 

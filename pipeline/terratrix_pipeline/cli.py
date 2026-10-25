@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import json
 import logging
+import os
 from pathlib import Path
 
+from terratrix_pipeline import publish
 from terratrix_pipeline.compute import heat, rainfall
-from terratrix_pipeline.ingest import chirps, era5land
+from terratrix_pipeline.ingest import boundaries, chirps, era5land
 from terratrix_pipeline.prepare import aez
+from terratrix_pipeline.prepare import cells as cells_stage
 from terratrix_pipeline.regions import NIGERIA
 from terratrix_scoring import Crop, PlantingBucket, load_calendars
 
@@ -16,6 +21,61 @@ from terratrix_scoring import Crop, PlantingBucket, load_calendars
 def _years(value: str) -> range:
     first, _, last = value.partition("-")
     return range(int(first), int(last or first) + 1)
+
+
+def run_publish(args: argparse.Namespace) -> None:
+    import pandas as pd
+    import xarray as xr
+
+    from terratrix_scoring import Crop, PlantingBucket, load_config
+
+    cfg = load_config(args.model)
+    cells = pd.read_csv(args.cells)
+    bounds = boundaries.load(args.boundaries)
+    with xr.open_dataset(args.rainfall, engine="h5netcdf") as rain:
+        crop, bucket = Crop(rain.attrs["crop"]), PlantingBucket(rain.attrs["bucket"])
+        window = int(rain.sizes.get("year", 30))
+        prepared = publish.prepare(
+            cells,
+            rain,
+            cfg,
+            data_version=args.data_version,
+            crop=crop,
+            bucket=bucket,
+            window=window,
+        )
+        rain_attrs = dict(rain.attrs)
+    publish.check(prepared)
+    prepared.qa["reference"] = publish.reference_check(prepared, cells, args.reference, cfg)
+    lineage = {
+        "hazards": ["drought"],
+        "rainfall": {"source": rain_attrs.get("source"), "years": rain_attrs.get("years")},
+        "aez": "rainfall LGP v1.0 (provisional, methodology R15)",
+        "boundaries": {"source": boundaries.SOURCE, "sha256": bounds.checksums},
+        "normalization_population": "all land cells (cropland mask pending, M1-A2)",
+        "crop": crop.value,
+        "bucket": bucket.value,
+        "hist_window": window,
+    }
+    asyncio.run(
+        publish.load(
+            args.dsn,
+            data_version=args.data_version,
+            cfg=cfg,
+            calendar_version=args.calendar,
+            cells=cells,
+            boundaries=bounds,
+            prepared=prepared,
+            lineage=lineage,
+            crop=crop,
+            bucket=bucket,
+            window=window,
+            activate=not args.no_activate,
+        )
+    )
+    logging.getLogger(__name__).info(
+        "published %s: %s", args.data_version, json.dumps(prepared.qa)[:400]
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -78,6 +138,29 @@ def main(argv: list[str] | None = None) -> None:
         default=Path(__file__).resolve().parents[1] / "qa" / "reference_locations.csv",
     )
 
+    p = sub.add_parser("build-cells", help="H3 res-7 cell index with state, LGA, AEZ and pixels")
+    p.add_argument("--boundaries", type=Path, default=Path("data/raw/boundaries"))
+    p.add_argument("--aez", type=Path, default=Path("data/derived/aez/aez_v1.0.nc"))
+    p.add_argument("--era5", type=Path, default=Path("data/raw/era5land_tmax"))
+    p.add_argument("--out", type=Path, default=Path("data/derived/cells/cells_res7.csv.gz"))
+
+    p = sub.add_parser("publish", help="Normalize, fan out and publish a data version to Postgres")
+    p.add_argument("--data-version", required=True, help="e.g. 2026.10-dev1 (immutable)")
+    p.add_argument("--rainfall", type=Path, required=True, help="compute-rainfall output (.nc)")
+    p.add_argument("--cells", type=Path, default=Path("data/derived/cells/cells_res7.csv.gz"))
+    p.add_argument("--boundaries", type=Path, default=Path("data/raw/boundaries"))
+    p.add_argument("--model", default="1.0")
+    p.add_argument("--calendar", default="1.0")
+    p.add_argument("--dsn", default=os.environ.get("TT_PUBLISH_DSN", publish.dsn_default()))
+    p.add_argument(
+        "--no-activate", action="store_true", help="load without switching the API to it"
+    )
+    p.add_argument(
+        "--reference",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "qa" / "reference_locations.csv",
+    )
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request otherwise
@@ -109,6 +192,10 @@ def main(argv: list[str] | None = None) -> None:
             args.years,
             args.reference,
         )
+    elif args.command == "build-cells":
+        cells_stage.run(boundaries.load(args.boundaries), args.aez, args.era5, args.out)
+    elif args.command == "publish":
+        run_publish(args)
     elif args.command == "build-aez":
         aez.run(args.chirps, args.out, load_calendars(args.calendar), args.reference)
 
