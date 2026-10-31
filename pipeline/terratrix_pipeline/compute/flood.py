@@ -125,6 +125,16 @@ def _pack(
     return out
 
 
+def block_origin(lat: int, lon: int) -> tuple[float, float]:
+    """(west, north) edge of the block on the GLO-30 grid.
+
+    GLO-30 tiles are pixel-centred: pixel centres fall on whole degrees, so a tile named
+    N06 E009 spans 8.99986 to 9.99986 degrees. Starting at 9.0 instead would sit half a
+    pixel off the source, resample every read and leave a nodata column on each seam.
+    """
+    return lon - PIXEL_DEG / 2, lat + BLOCK_DEG + PIXEL_DEG / 2
+
+
 def block_name(lat: int, lon: int) -> str:
     return f"flood_{'N' if lat >= 0 else 'S'}{abs(lat):02d}_{'E' if lon >= 0 else 'W'}{abs(lon):03d}.tif"
 
@@ -148,7 +158,8 @@ def run_block(
     core = round(BLOCK_DEG / PIXEL_DEG)
     pad = round(buffer_deg / PIXEL_DEG)
     rows = cols = core + 2 * pad
-    west, north = lon - pad * PIXEL_DEG, lat + BLOCK_DEG + pad * PIXEL_DEG
+    tile_west, tile_north = block_origin(lat, lon)
+    west, north = tile_west - pad * PIXEL_DEG, tile_north + pad * PIXEL_DEG
     dem = _read_window(dem_src, west, north, rows, cols, fill=np.nan, resampling=Resampling.nearest)
     core_dem = dem[pad : pad + core, pad : pad + core]
     if not np.isfinite(core_dem).any():
@@ -167,7 +178,7 @@ def run_block(
         "dtype": "uint16",
         "nodata": NODATA,
         "crs": "EPSG:4326",
-        "transform": from_origin(lon, lat + BLOCK_DEG, PIXEL_DEG, PIXEL_DEG),
+        "transform": from_origin(tile_west, tile_north, PIXEL_DEG, PIXEL_DEG),
         "tiled": True,
         "blockxsize": 512,
         "blockysize": 512,

@@ -153,3 +153,14 @@ def test_download_retries_dropped_connections(tmp_path, monkeypatch) -> None:  #
 
     with httpx.Client(transport=httpx.MockTransport(missing)) as client:
         assert terrain._download(client, "https://x/o.tif", tmp_path / "o.tif") is None
+
+
+def test_block_grid_matches_glo30_tile_bounds() -> None:
+    """Bounds of Copernicus_DSM_COG_10_N06_00_E009_00_DEM, read from the tile itself."""
+    from terratrix_pipeline.compute import flood
+
+    west, north = flood.block_origin(6, 9)
+    assert west == pytest.approx(8.99986111111111, abs=1e-12)
+    assert north == pytest.approx(7.00013888888889, abs=1e-12)
+    east_neighbour_west, _ = flood.block_origin(6, 10)
+    assert east_neighbour_west == pytest.approx(west + 1.0)  # tiles abut with no gap
