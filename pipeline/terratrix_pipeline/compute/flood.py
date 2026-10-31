@@ -27,6 +27,7 @@ from scipy import ndimage
 
 from terratrix_pipeline import hydro
 from terratrix_pipeline.regions import BBox
+from terratrix_scoring.flood import BAND_NAMES, ELEV_OFFSET, NODATA
 
 log = logging.getLogger(__name__)
 
@@ -34,10 +35,7 @@ STREAM_AREA_KM2 = 1.0  # contributing area that starts a channel
 RIVER_ORDER = 4  # Strahler order of the rivers DIST_RIVER is measured to
 PIXEL_DEG = 1 / 3600
 BLOCK_DEG = 1
-NODATA = 65535  # every band is uint16: a GeoTIFF has one dtype for all its bands
-ELEV_OFFSET = 32768  # ELEV is stored as metres + 32768
 INUND_UNSET = NODATA  # no Sentinel-1 run yet
-BAND_NAMES = ("ELEV", "HAND", "DIST_RIVER", "GSW_OCC_500M", "INUND_FREQ", "S1_COVERAGE")
 FOCAL_PIXELS = 17  # 17 x 30 m = 510 m window
 
 

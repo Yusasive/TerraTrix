@@ -327,7 +327,7 @@ A single-location risk report works end to end in **staging**, for any point in 
 | ID | Deliverable | Status |
 |---|---|---|
 | M1-B1 | Normalization, sub-scores, composite with max-hazard floor, bands, confidence, reasons in `terratrix-scoring`, with property tests | ✅ Done: scoring core with property tests; M0 decisions R16/R18 applied (24 Oct 2026) |
-| M1-B2 | Point flood scoring with quantile interpolation and missing-`INUND_FREQ` policy | ⬜ Not started |
+| M1-B2 | Point flood scoring with quantile interpolation and missing-`INUND_FREQ` policy | ✅ Done (31 Oct 2026): `terratrix_scoring.flood` (`decode_pixel`, `score_flood`): decodes the uint16 stack pixel, interpolates against the national quantile tables, redistributes the weight of missing indicators; 6 tests. The API reads the stack at a point once the flood COG and its percentile tables are published (M1-A4, M1-A5) |
 | M1-B3 | QA gates (ARCHITECTURE §8.8) implemented and blocking | ⬜ Not started |
 | M1-B4 | 20 golden report fixtures | ⬜ Not started |
 
