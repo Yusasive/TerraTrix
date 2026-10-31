@@ -105,7 +105,7 @@ def init_sentry(settings: Settings) -> bool:
         include_local_variables=False,
         max_request_body_size="never",
         traces_sample_rate=0.0,
-        before_send=scrub_event,
-        before_breadcrumb=scrub_breadcrumb,  # type: ignore[arg-type]
+        before_send=scrub_event,  # type: ignore[arg-type]
+        before_breadcrumb=scrub_breadcrumb,
     )
     return True
