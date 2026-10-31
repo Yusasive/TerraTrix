@@ -17,6 +17,7 @@ from app.core.errors import ErrorCode, ProblemError
 from app.core.ids import IdPrefix, new_id
 from app.modules.access.keys import Environment, generate_key, key_hash
 from app.modules.access.limits import SANDBOX_RPM, QuotaCounter, TokenBucket, plan_limits
+from app.modules.tenancy.roles import ROLES, Capability, roles_with, scopes_for
 
 log = structlog.get_logger(__name__)
 
@@ -25,19 +26,10 @@ DEFAULT_SCOPES = ("reports:write", "reports:read", "batch:write")
 CACHE_TTL_S = 300  # revocation also deletes the entry, so it takes effect at once
 MISS_TTL_S = 60
 
-# Who may manage which keys (ARCHITECTURE §12.2).
-KEY_ADMIN_ROLES = frozenset({"owner", "admin"})
-KEY_TEST_ONLY_ROLES = frozenset({"developer"})
-
-# Scopes a signed-in user has, by role (ARCHITECTURE §12.2).
-ROLE_SCOPES: dict[str, frozenset[str]] = {
-    "owner": frozenset(ALL_SCOPES),
-    "admin": frozenset(ALL_SCOPES),
-    "risk_manager": frozenset(ALL_SCOPES),
-    "credit_officer": frozenset({"reports:write", "reports:read", "batch:write"}),
-    "developer": frozenset(ALL_SCOPES),
-    "viewer": frozenset({"reports:read"}),
-}
+# Who may manage which keys, and the scopes a signed-in user has (ARCHITECTURE §12.2).
+KEY_ADMIN_ROLES = roles_with(Capability.KEYS_MANAGE)
+KEY_TEST_ONLY_ROLES = roles_with(Capability.KEYS_MANAGE_TEST) - KEY_ADMIN_ROLES
+ROLE_SCOPES: dict[str, frozenset[str]] = {role: scopes_for(role) for role in ROLES}
 
 
 @dataclass(frozen=True)
