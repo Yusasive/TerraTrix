@@ -45,7 +45,16 @@ def run_publish(args: argparse.Namespace) -> None:
             window=window,
         )
         rain_attrs = dict(rain.attrs)
-    publish.check(prepared)
+    previous = asyncio.run(publish.previous_quantiles(args.dsn, crop, bucket, window))
+    publish.check(
+        prepared,
+        set(cells["cell_id"]),
+        previous_quantiles=previous,
+        method_change=args.method_change,
+        crop=crop,
+        bucket=bucket,
+        window=window,
+    )
     prepared.qa["reference"] = publish.reference_check(prepared, cells, args.reference, cfg)
     lineage = {
         "hazards": ["drought"],
@@ -168,6 +177,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--model", default="1.0")
     p.add_argument("--calendar", default="1.0")
     p.add_argument("--dsn", default=os.environ.get("TT_PUBLISH_DSN", publish.dsn_default()))
+    p.add_argument(
+        "--method-change",
+        action="store_true",
+        help="declare a method change: skips the drift gate against the previous version",
+    )
     p.add_argument(
         "--no-activate", action="store_true", help="load without switching the API to it"
     )

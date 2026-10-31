@@ -99,6 +99,7 @@ def test_pixel_size() -> None:
 
 def test_flood_block_layers_and_packing(monkeypatch: pytest.MonkeyPatch) -> None:
     from terratrix_pipeline.compute import flood
+    from terratrix_scoring.flood import ELEV_OFFSET, NODATA
 
     monkeypatch.setattr("terratrix_pipeline.compute.flood.STREAM_AREA_KM2", 0.01)
     dem = _valley()
@@ -111,13 +112,11 @@ def test_flood_block_layers_and_packing(monkeypatch: pytest.MonkeyPatch) -> None
     packed = flood._pack(dem, layers)
     assert packed.dtype == np.uint16
     assert packed.shape == (6, 21, 21)
-    assert packed[0, 0, 0] == round(dem[0, 0]) + flood.ELEV_OFFSET
-    assert (packed[4] == flood.NODATA).all()  # INUND_FREQ waits for Sentinel-1
+    assert packed[0, 0, 0] == round(dem[0, 0]) + ELEV_OFFSET
+    assert (packed[4] == NODATA).all()  # INUND_FREQ waits for Sentinel-1
     nodata_dem = dem.copy()
     nodata_dem[0, 0] = np.nan
-    assert (
-        flood._pack(nodata_dem, flood.block_layers(nodata_dem, gsw, lat))[1, 0, 0] == flood.NODATA
-    )
+    assert flood._pack(nodata_dem, flood.block_layers(nodata_dem, gsw, lat))[1, 0, 0] == NODATA
 
 
 def test_terrain_tile_names() -> None:

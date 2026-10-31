@@ -95,6 +95,9 @@ def _prepare(cells: pd.DataFrame, data_version: str = "test") -> publish.Prepare
     )
 
 
+_RUN = {"crop": Crop.MAIZE, "bucket": PlantingBucket.MAIN, "window": 30}
+
+
 def test_prepare_scores_dry_above_wet() -> None:
     cells = _cells()
     prepared = _prepare(cells)
@@ -112,15 +115,15 @@ def test_prepare_scores_dry_above_wet() -> None:
     ind = json.loads(row[9])
     assert ind["values"]["RAIN_SEASON"] == 350.0
     assert ind["trend_p"]["RAIN_TREND"] == 0.05
-    publish.check(prepared)
+    publish.check(prepared, set(cells.cell_id), **_RUN)
 
 
 def test_check_blocks_cells_without_scores() -> None:
     cells = _cells()
     cells.loc[0, "chirps_px"] = 3  # the sea pixel: no data
     prepared = _prepare(cells)
-    with pytest.raises(publish.QAError, match="1 cells have no drought score"):
-        publish.check(prepared)
+    with pytest.raises(publish.QAError, match="coverage"):
+        publish.check(prepared, set(cells.cell_id), **_RUN)
 
 
 def test_reference_check(tmp_path: Path) -> None:

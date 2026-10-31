@@ -328,7 +328,7 @@ A single-location risk report works end to end in **staging**, for any point in 
 |---|---|---|
 | M1-B1 | Normalization, sub-scores, composite with max-hazard floor, bands, confidence, reasons in `terratrix-scoring`, with property tests | ✅ Done: scoring core with property tests; M0 decisions R16/R18 applied (24 Oct 2026) |
 | M1-B2 | Point flood scoring with quantile interpolation and missing-`INUND_FREQ` policy | ✅ Done (31 Oct 2026): `terratrix_scoring.flood` (`decode_pixel`, `score_flood`): decodes the uint16 stack pixel, interpolates against the national quantile tables, redistributes the weight of missing indicators; 6 tests. The API reads the stack at a point once the flood COG and its percentile tables are published (M1-A4, M1-A5) |
-| M1-B3 | QA gates (ARCHITECTURE §8.8) implemented and blocking | ⬜ Not started |
+| M1-B3 | QA gates (ARCHITECTURE §8.8) implemented and blocking | 🟡 Mostly done (31 Oct 2026): `terratrix_pipeline.qa`: coverage, range, quantile tables, drift vs the active version (with `--method-change`), reference locations, 2022 flood validation (Mann-Whitney), source agreement (warning); coverage, range, tables and drift run and block in `publish`; 7 tests. Reference gate stays non-blocking until the reference rows are verified; flood validation needs flood scores and the list of 2022-affected LGAs; source agreement needs the CHIRPS–ERA5 correlation; golden reports are M1-B4 |
 | M1-B4 | 20 golden report fixtures | ⬜ Not started |
 
 **C. Platform API**

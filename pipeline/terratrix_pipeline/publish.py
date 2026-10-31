@@ -21,7 +21,6 @@ import logging
 import math
 import re
 from dataclasses import dataclass, field
-from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -32,8 +31,10 @@ import shapely
 import xarray as xr
 import yaml
 
+from terratrix_pipeline import qa
 from terratrix_pipeline.ingest.boundaries import SOURCE as BOUNDARY_SOURCE
 from terratrix_pipeline.ingest.boundaries import Boundaries
+from terratrix_pipeline.qa import QAError
 from terratrix_scoring import Crop, Hazard, ModelConfig, PlantingBucket, band_for, subscore
 from terratrix_scoring.config import packaged_text
 from terratrix_scoring.normalize import percentiles_from_quantiles, quantiles_of
@@ -52,10 +53,6 @@ RAINFALL_INDICATORS = (
     "RX5DAY",
 )
 TREND_P = {"RAIN_TREND": "RAIN_TREND_P"}
-
-
-class QAError(RuntimeError):
-    pass
 
 
 @dataclass
@@ -163,18 +160,28 @@ def prepare(
     return Prepared(quantiles=quantiles, rows=rows, qa=qa)
 
 
-def check(prepared: Prepared) -> None:
-    """Blocking QA gates (§8.8) that apply to what this version contains."""
-    problems = []
-    if prepared.qa["unscored_cells"]:
-        problems.append(f"{prepared.qa['unscored_cells']} cells have no drought score")
-    if not all(0 <= r[6] <= 100 for r in prepared.rows):
-        problems.append("drought scores outside 0..100")
-    for code, q in prepared.quantiles.items():
-        if len(q) != 101 or any(b < a for a, b in pairwise(q)):
-            problems.append(f"{code}: invalid quantiles")
-    if problems:
-        raise QAError("; ".join(problems))
+def check(
+    prepared: Prepared,
+    cell_ids: set[str],
+    *,
+    previous_quantiles: dict[str, list[float]] | None = None,
+    method_change: bool = False,
+    crop: Crop,
+    bucket: PlantingBucket,
+    window: int,
+) -> list[qa.GateResult]:
+    """Run the QA gates (§8.8) that apply to what this version contains; raise if one blocks."""
+    scored = {(crop.value, bucket.value, window): {r[1] for r in prepared.rows}}
+    results = [
+        qa.coverage(cell_ids, scored),
+        qa.score_range([r[6] for r in prepared.rows]),
+        qa.quantile_tables(prepared.quantiles),
+        qa.drift(prepared.quantiles, previous_quantiles, method_change=method_change),
+        qa.golden_reports(),
+    ]
+    prepared.qa["gates"] = qa.report(results)
+    qa.raise_for_blocking(results)
+    return results
 
 
 def reference_check(
@@ -371,4 +378,33 @@ def dsn_default() -> str:
     return "postgresql://terratrix:terratrix@localhost:5433/terratrix"
 
 
-__all__ = ["Prepared", "QAError", "check", "load", "prepare", "reference_check"]
+__all__ = [
+    "Prepared",
+    "QAError",
+    "check",
+    "load",
+    "prepare",
+    "previous_quantiles",
+    "reference_check",
+]
+
+
+async def previous_quantiles(
+    dsn: str, crop: Crop, bucket: PlantingBucket, window: int
+) -> dict[str, list[float]] | None:
+    """Quantile tables of the active data version for the same crop, bucket and window."""
+    conn = await asyncpg.connect(dsn)
+    try:
+        rows = await conn.fetch(
+            "SELECT p.indicator, p.quantiles FROM ref.percentile_tables p "
+            "JOIN ref.system_config c ON c.active_data_version = p.data_version "
+            "WHERE p.crop_type = $1 AND p.planting_bucket = $2 AND p.hist_window = $3",
+            crop.value,
+            bucket.value,
+            window,
+        )
+    except asyncpg.UndefinedTableError:
+        return None
+    finally:
+        await conn.close()
+    return {r["indicator"]: [float(x) for x in r["quantiles"]] for r in rows} or None
