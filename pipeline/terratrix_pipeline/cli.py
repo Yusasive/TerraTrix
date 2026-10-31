@@ -10,11 +10,11 @@ import os
 from pathlib import Path
 
 from terratrix_pipeline import publish
-from terratrix_pipeline.compute import heat, rainfall
-from terratrix_pipeline.ingest import boundaries, chirps, era5land
+from terratrix_pipeline.compute import flood, heat, rainfall
+from terratrix_pipeline.ingest import boundaries, chirps, era5land, terrain
 from terratrix_pipeline.prepare import aez
 from terratrix_pipeline.prepare import cells as cells_stage
-from terratrix_pipeline.regions import NIGERIA
+from terratrix_pipeline.regions import NIGERIA, BBox
 from terratrix_scoring import Crop, PlantingBucket, load_calendars
 
 
@@ -93,6 +93,22 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument(
         "--parallel", type=int, default=1, help="CDS requests in flight (the CDS asks for 1)"
     )
+
+    p = sub.add_parser("ingest-terrain", help="Download Copernicus DEM GLO-30 and JRC GSW tiles")
+    p.add_argument("--out", type=Path, default=Path("data/raw/terrain"))
+    p.add_argument(
+        "--bbox", type=float, nargs=4, metavar=("W", "S", "E", "N"), help="default: Nigeria"
+    )
+
+    p = sub.add_parser(
+        "compute-flood", help="Flood stack tiles: ELEV, HAND, DIST_RIVER, GSW_OCC_500M"
+    )
+    p.add_argument("--terrain", type=Path, default=Path("data/raw/terrain"))
+    p.add_argument("--out", type=Path, default=Path("data/derived/flood"))
+    p.add_argument(
+        "--bbox", type=float, nargs=4, metavar=("W", "S", "E", "N"), help="default: Nigeria"
+    )
+    p.add_argument("--buffer", type=float, default=0.1, help="degrees around each 1-degree block")
 
     p = sub.add_parser("build-aez", help="Agro-ecological zone map from CHIRPS rainfall")
     p.add_argument("--chirps", type=Path, default=Path("data/raw/chirps"))
@@ -196,6 +212,17 @@ def main(argv: list[str] | None = None) -> None:
         cells_stage.run(boundaries.load(args.boundaries), args.aez, args.era5, args.out)
     elif args.command == "publish":
         run_publish(args)
+    elif args.command == "ingest-terrain":
+        terrain.download(BBox(*args.bbox) if args.bbox else NIGERIA, args.out)
+    elif args.command == "compute-flood":
+        area = BBox(*args.bbox) if args.bbox else NIGERIA
+        flood.run(
+            sorted((args.terrain / "dem").glob("*.tif")),
+            sorted((args.terrain / "gsw").glob("*.tif")),
+            args.out,
+            area,
+            args.buffer,
+        )
     elif args.command == "build-aez":
         aez.run(args.chirps, args.out, load_calendars(args.calendar), args.reference)
 

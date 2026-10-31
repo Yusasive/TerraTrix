@@ -1,0 +1,129 @@
+"""Hydrology on small hand-built terrains with known answers."""
+
+import numpy as np
+import pytest
+
+from terratrix_pipeline import hydro
+
+DY, DX = 30.0, np.full(64, 30.0)
+
+
+def _valley(n: int = 21) -> np.ndarray:
+    """A V-shaped valley along the middle column, sloping down towards the south edge."""
+    y, x = np.mgrid[0:n, 0:n]
+    return (np.abs(x - n // 2) * 1.0 + (n - y) * 0.1 + 10).astype(np.float64)
+
+
+def test_fill_removes_pits_and_flats() -> None:
+    dem = np.full((7, 7), 10.0)
+    dem[3, 3] = 5.0  # a pit
+    filled = hydro.fill_depressions(dem)
+    assert filled[3, 3] > 10.0  # raised to drain
+    fdir = hydro.flow_directions(filled, 30.0, np.full(7, 30.0))
+    interior = fdir[1:-1, 1:-1]
+    assert (interior >= 0).all()  # no interior cell is stuck
+    acc, order = hydro.accumulation(fdir)
+    assert order.size == 49  # no cycles: every cell gets an order
+    assert acc.max() <= 49
+
+
+def test_fill_keeps_nodata() -> None:
+    dem = _valley(7)
+    dem[0, 0] = np.nan
+    filled = hydro.fill_depressions(dem)
+    assert np.isnan(filled[0, 0])
+    assert np.isfinite(filled[1:, 1:]).all()
+
+
+def test_valley_flow_accumulation_and_hand() -> None:
+    dem = _valley()
+    filled = hydro.fill_depressions(dem)
+    fdir = hydro.flow_directions(filled, DY, DX[:21])
+    acc, order = hydro.accumulation(fdir)
+    # Everything drains into the valley column, which leaves at the south edge.
+    assert acc[20, 10] == pytest.approx(acc.max())
+    streams = acc >= 15
+    assert streams[:, 10][10:].all()
+    h = hydro.hand(filled, fdir, streams, order)
+    assert h[15, 10] == pytest.approx(0.0)
+    # 4 columns from the valley: about 4 m up the valley side (filled surface).
+    assert h[15, 14] == pytest.approx(4.0, abs=0.2)
+    assert np.nanmin(h) >= -1e-9
+
+
+def test_hand_nan_where_no_stream_is_reached() -> None:
+    dem = _valley()
+    filled = hydro.fill_depressions(dem)
+    fdir = hydro.flow_directions(filled, DY, DX[:21])
+    _, order = hydro.accumulation(fdir)
+    h = hydro.hand(filled, fdir, np.zeros(dem.shape, dtype=bool), order)
+    assert np.isnan(h).all()
+
+
+def test_flow_prefers_true_steepest_slope_on_anisotropic_grid() -> None:
+    # Same 1 m drop east and south, but east pixels are only 15 m wide: east is steeper.
+    dem = np.array([[5.0, 5.0, 5.0], [5.0, 3.0, 2.0], [5.0, 2.0, 5.0]])
+    fdir = hydro.flow_directions(dem, 30.0, np.array([15.0, 15.0, 15.0]))
+    assert fdir[1, 1] == 0  # east
+
+
+def test_strahler_order_of_a_y_junction() -> None:
+    # Two tributaries (order 1) join into a trunk (order 2) that leaves at the south edge.
+    n = 21
+    dem = np.full((n, n), 50.0)
+    for r in range(10, n):
+        dem[r, 10] = 30.0 - r * 0.5  # trunk, column 10, from the junction at row 10
+    for r in range(0, 10):
+        dem[r, 10 - (10 - r)] = 40.0 - r * 0.5  # left tributary, diagonal into (10, 10)
+        dem[r, 10 + (10 - r)] = 40.0 - r * 0.5  # right tributary
+    filled = hydro.fill_depressions(dem)
+    fdir = hydro.flow_directions(filled, DY, DX[:n])
+    _, order = hydro.accumulation(fdir)
+    streams = np.zeros((n, n), dtype=bool)
+    streams[10:, 10] = True
+    for r in range(0, 10):
+        streams[r, 10 - (10 - r)] = streams[r, 10 + (10 - r)] = True
+    so = hydro.strahler(fdir, streams, order)
+    assert so[5, 5] == 1
+    assert so[5, 15] == 1
+    assert so[15, 10] == 2
+    assert so.max() == 2
+
+
+def test_pixel_size() -> None:
+    dy, dx = hydro.pixel_size_m([0.0, 60.0], 1 / 3600, 1 / 3600)
+    assert dy == pytest.approx(30.92, abs=0.01)
+    assert dx[0] == pytest.approx(30.92, abs=0.01)
+    assert dx[1] == pytest.approx(15.46, abs=0.01)
+
+
+def test_flood_block_layers_and_packing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from terratrix_pipeline.compute import flood
+
+    monkeypatch.setattr("terratrix_pipeline.compute.flood.STREAM_AREA_KM2", 0.01)
+    dem = _valley()
+    gsw = np.zeros_like(dem)
+    gsw[10, 10] = 80.0
+    lat = np.full(21, 7.0)
+    layers = flood.block_layers(dem, gsw, lat)
+    assert np.nanmin(layers["HAND"]) >= 0.0
+    assert layers["GSW_OCC_500M"][12, 12] == 80.0  # inside the 17-pixel focal window
+    packed = flood._pack(dem, layers)
+    assert packed.dtype == np.uint16
+    assert packed.shape == (6, 21, 21)
+    assert packed[0, 0, 0] == round(dem[0, 0]) + flood.ELEV_OFFSET
+    assert (packed[4] == flood.NODATA).all()  # INUND_FREQ waits for Sentinel-1
+    nodata_dem = dem.copy()
+    nodata_dem[0, 0] = np.nan
+    assert (
+        flood._pack(nodata_dem, flood.block_layers(nodata_dem, gsw, lat))[1, 0, 0] == flood.NODATA
+    )
+
+
+def test_terrain_tile_names() -> None:
+    from terratrix_pipeline.ingest import terrain
+    from terratrix_pipeline.regions import BBox
+
+    assert terrain.dem_tile_name(7, 6) == "Copernicus_DSM_COG_10_N07_00_E006_00_DEM"
+    assert terrain.gsw_tile_name(7.5, 6.5) == "occurrence_0E_10Nv1_4_2021"
+    assert terrain.dem_tiles(BBox(6.0, 7.0, 8.0, 8.0)) == [(7, 6), (7, 7)]

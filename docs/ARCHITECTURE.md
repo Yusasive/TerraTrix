@@ -599,6 +599,7 @@ flowchart LR
 | 5 | `INUND_FREQ` | uint8 | 0 to 100 (%), nodata 255 |
 | 6 | `S1_COVERAGE` | uint8 | count of usable seasons |
 
+- **dtype deviation (31 Oct 2026):** a GeoTIFF has one dtype for all bands, so the mixed types above cannot live in one file. The stack stores every band as `uint16` with nodata 65535 (`ELEV` as metres + 32768, `GSW_OCC_500M` 0 to 100); the API reader casts per band. Implemented in `terratrix_pipeline.compute.flood`.
 - Pixel-interleaved (`INTERLEAVE=PIXEL`) so one 512 × 512 block read returns all six bands.
 - `COMPRESS=ZSTD`, `PREDICTOR=2`, internal overviews, EPSG:4326, 1 arc-second grid aligned to GLO-30.
 - Expected size: about 3 to 6 GB for Nigeria.
