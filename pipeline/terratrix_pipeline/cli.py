@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 from terratrix_pipeline import publish
-from terratrix_pipeline.compute import flood, heat, rainfall
+from terratrix_pipeline.compute import flood, flood_stack, heat, rainfall
 from terratrix_pipeline.ingest import boundaries, chirps, era5land, terrain
 from terratrix_pipeline.prepare import aez
 from terratrix_pipeline.prepare import cells as cells_stage
@@ -118,6 +118,10 @@ def main(argv: list[str] | None = None) -> None:
         "--bbox", type=float, nargs=4, metavar=("W", "S", "E", "N"), help="default: Nigeria"
     )
     p.add_argument("--buffer", type=float, default=0.1, help="degrees around each 1-degree block")
+
+    p = sub.add_parser("build-flood-stack", help="Mosaic the flood tiles into one multi-band COG")
+    p.add_argument("--tiles", type=Path, default=Path("data/derived/flood"))
+    p.add_argument("--out", type=Path, default=Path("data/derived/cog/flood_stack_30m.tif"))
 
     p = sub.add_parser("build-aez", help="Agro-ecological zone map from CHIRPS rainfall")
     p.add_argument("--chirps", type=Path, default=Path("data/raw/chirps"))
@@ -237,6 +241,8 @@ def main(argv: list[str] | None = None) -> None:
             area,
             args.buffer,
         )
+    elif args.command == "build-flood-stack":
+        flood_stack.assemble(sorted(args.tiles.glob("flood_*.tif")), args.out)
     elif args.command == "build-aez":
         aez.run(args.chirps, args.out, load_calendars(args.calendar), args.reference)
 

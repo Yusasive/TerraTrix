@@ -164,3 +164,60 @@ def test_block_grid_matches_glo30_tile_bounds() -> None:
     assert north == pytest.approx(7.00013888888889, abs=1e-12)
     east_neighbour_west, _ = flood.block_origin(6, 10)
     assert east_neighbour_west == pytest.approx(west + 1.0)  # tiles abut with no gap
+
+
+def _tile(path, west: float, north: float, fill: int, size: int = 64) -> None:  # type: ignore[no-untyped-def]
+    import rasterio
+    from rasterio.transform import from_origin
+
+    px = 1 / 3600
+    data = np.stack([np.full((size, size), fill + b, dtype=np.uint16) for b in range(6)])
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=size,
+        height=size,
+        count=6,
+        dtype="uint16",
+        crs="EPSG:4326",
+        transform=from_origin(west, north, px, px),
+        nodata=65535,
+    ) as dst:
+        dst.write(data)
+
+
+def test_flood_stack_mosaics_tiles_into_one_cog(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import rasterio
+
+    from terratrix_pipeline.compute import flood_stack
+
+    px, size = 1 / 3600, 64
+    _tile(tmp_path / "a.tif", 9.0, 7.0, 100, size)
+    _tile(tmp_path / "b.tif", 9.0 + size * px, 7.0, 200, size)  # east neighbour
+    _tile(tmp_path / "c.tif", 9.0, 7.0 - size * px, 300, size)  # south neighbour
+    out = flood_stack.assemble(sorted(tmp_path.glob("?.tif")), tmp_path / "stack.tif")
+    with rasterio.open(out) as src:
+        assert (src.width, src.height, src.count) == (2 * size, 2 * size, 6)
+        assert src.dtypes[0] == "uint16"
+        assert src.nodata == 65535
+        assert src.descriptions[1] == "HAND"
+        assert src.profile["interleave"] == "pixel"
+        a = src.read(window=((0, size), (0, size)))
+        b = src.read(window=((0, size), (size, 2 * size)))
+        c = src.read(window=((size, 2 * size), (0, size)))
+        gap = src.read(window=((size, 2 * size), (size, 2 * size)))
+    assert (a[2] == 102).all()
+    assert (b[0] == 200).all()
+    assert (c[5] == 305).all()
+    assert (gap == 65535).all()  # no tile there: nodata
+
+
+def test_flood_stack_rejects_misaligned_tiles(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from terratrix_pipeline.compute import flood_stack
+
+    px = 1 / 3600
+    _tile(tmp_path / "a.tif", 9.0, 7.0, 1)
+    _tile(tmp_path / "b.tif", 9.0 + 64.5 * px, 7.0, 2)  # half a pixel off
+    with pytest.raises(ValueError, match="same grid"):
+        flood_stack.build_vrt(sorted(tmp_path.glob("?.tif")), tmp_path / "x.vrt")
