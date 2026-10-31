@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # Model version served when the database has no system_config row yet (local dev).
     default_model_version: str = "1.0"
 
+    # Error reporting. Off unless a DSN is set; events are scrubbed before they leave (app.core.sentry).
+    sentry_dsn: SecretStr | None = None
     log_level: str = "INFO"
     log_json: bool = True
 

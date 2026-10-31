@@ -11,12 +11,14 @@ import asyncio
 from app.core.config import get_settings
 from app.core.db import create_engine, create_sessionmaker
 from app.core.logging import configure_logging
+from app.core.sentry import init_sentry
 from app.modules.privacy.purge import purge_expired_coordinates
 
 
 async def _purge() -> int:
     settings = get_settings()
     configure_logging(settings.log_level, json=settings.log_json)
+    init_sentry(settings)
     engine = create_engine(settings)
     try:
         result = await purge_expired_coordinates(create_sessionmaker(engine))

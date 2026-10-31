@@ -12,6 +12,7 @@ from app.core.db import create_engine, create_sessionmaker
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.core.sentry import init_sentry
 from app.modules.access.limits import QuotaCounter, TokenBucket
 from app.modules.access.router import router as access_router
 from app.modules.access.service import AccessService
@@ -48,6 +49,7 @@ def create_app(
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, json=settings.log_json)
+    init_sentry(settings)
     keys = JwtKeys.from_settings(settings)
     cipher = default_cipher(settings)
     sender = email_sender or default_email_sender(settings)
