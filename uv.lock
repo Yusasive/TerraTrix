@@ -1485,7 +1485,7 @@ requires-dist = [
     { name = "geoalchemy2", specifier = ">=0.15" },
     { name = "h3", specifier = ">=4.1" },
     { name = "httpx", specifier = ">=0.28,<1" },
-    { name = "pydantic", extras = ["email"], specifier = ">=2.9,<3" },
+    { name = "pydantic", extras = ["email"], specifier = ">=2.14.1,<3" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9" },
     { name = "python-ulid", specifier = ">=3.0" },
