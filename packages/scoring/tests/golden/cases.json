@@ -1,0 +1,1533 @@
+{
+ "model_version": "1.0",
+ "calendar_version": "1.0",
+ "policy_version": "terratrix_default_v1",
+ "cases": [
+  {
+   "name": "all-zero-maize",
+   "crop": "maize",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 0,
+     "HAND": 0,
+     "DIST_RIVER": 0,
+     "GSW_OCC_500M": 0,
+     "RX5DAY": 0
+    },
+    "drought": {
+     "DRT_FREQ": 0,
+     "DRY_SPELLS": 0,
+     "CDD_MAX": 0,
+     "ONSET_SD": 0,
+     "RAIN_SEASON": 0,
+     "RAIN_TREND": 0
+    },
+    "heat": {
+     "HEAT_DAYS": 0,
+     "HEAT_FREQ": 0,
+     "HEAT_TREND": 0
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 0,
+      "level": "LOW"
+     },
+     "drought": {
+      "score": 0,
+      "level": "LOW"
+     },
+     "heat": {
+      "score": 0,
+      "level": "LOW"
+     }
+    },
+    "composite": {
+     "score": 0,
+     "level": "LOW",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "STANDARD_TERMS",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "all-max-maize",
+   "crop": "maize",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 100,
+     "HAND": 100,
+     "DIST_RIVER": 100,
+     "GSW_OCC_500M": 100,
+     "RX5DAY": 100
+    },
+    "drought": {
+     "DRT_FREQ": 100,
+     "DRY_SPELLS": 100,
+     "CDD_MAX": 100,
+     "ONSET_SD": 100,
+     "RAIN_SEASON": 100,
+     "RAIN_TREND": 100
+    },
+    "heat": {
+     "HEAT_DAYS": 100,
+     "HEAT_FREQ": 100,
+     "HEAT_TREND": 100
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 100,
+      "level": "EXTREME"
+     },
+     "drought": {
+      "score": 100,
+      "level": "EXTREME"
+     },
+     "heat": {
+      "score": 100,
+      "level": "EXTREME"
+     }
+    },
+    "composite": {
+     "score": 100,
+     "level": "EXTREME",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "MANUAL_REVIEW",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [
+      "FLD_HISTORICAL_INUNDATION",
+      "FLD_LOW_HAND",
+      "FLD_NEAR_MAJOR_RIVER"
+     ],
+     "drought": [
+      "DRT_FREQUENT_DROUGHT",
+      "DRT_DRY_SPELLS",
+      "DRT_LONG_DRY_RUNS"
+     ],
+     "heat": [
+      "HT_SENSITIVE_STAGE_HEAT",
+      "HT_FREQUENT_HOT_SEASONS",
+      "HT_RISING_TREND"
+     ]
+    }
+   }
+  },
+  {
+   "name": "all-median-rice",
+   "crop": "rice",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 50,
+     "HAND": 50,
+     "DIST_RIVER": 50,
+     "GSW_OCC_500M": 50,
+     "RX5DAY": 50
+    },
+    "drought": {
+     "DRT_FREQ": 50,
+     "DRY_SPELLS": 50,
+     "CDD_MAX": 50,
+     "ONSET_SD": 50,
+     "RAIN_SEASON": 50,
+     "RAIN_TREND": 50
+    },
+    "heat": {
+     "HEAT_DAYS": 50,
+     "HEAT_FREQ": 50,
+     "HEAT_TREND": 50
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 50,
+      "level": "HIGH"
+     },
+     "drought": {
+      "score": 50,
+      "level": "HIGH"
+     },
+     "heat": {
+      "score": 50,
+      "level": "HIGH"
+     }
+    },
+    "composite": {
+     "score": 50,
+     "level": "HIGH",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "REQUIRE_INSURANCE_OR_REDUCED_LTV",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "band-edge-24",
+   "crop": "sorghum",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 24,
+     "HAND": 24,
+     "DIST_RIVER": 24,
+     "GSW_OCC_500M": 24,
+     "RX5DAY": 24
+    },
+    "drought": {
+     "DRT_FREQ": 24,
+     "DRY_SPELLS": 24,
+     "CDD_MAX": 24,
+     "ONSET_SD": 24,
+     "RAIN_SEASON": 24,
+     "RAIN_TREND": 24
+    },
+    "heat": {
+     "HEAT_DAYS": 24,
+     "HEAT_FREQ": 24,
+     "HEAT_TREND": 24
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 24,
+      "level": "LOW"
+     },
+     "drought": {
+      "score": 24,
+      "level": "LOW"
+     },
+     "heat": {
+      "score": 24,
+      "level": "LOW"
+     }
+    },
+    "composite": {
+     "score": 24,
+     "level": "LOW",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "STANDARD_TERMS",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "band-edge-25",
+   "crop": "sorghum",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 25,
+     "HAND": 25,
+     "DIST_RIVER": 25,
+     "GSW_OCC_500M": 25,
+     "RX5DAY": 25
+    },
+    "drought": {
+     "DRT_FREQ": 25,
+     "DRY_SPELLS": 25,
+     "CDD_MAX": 25,
+     "ONSET_SD": 25,
+     "RAIN_SEASON": 25,
+     "RAIN_TREND": 25
+    },
+    "heat": {
+     "HEAT_DAYS": 25,
+     "HEAT_FREQ": 25,
+     "HEAT_TREND": 25
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 25,
+      "level": "MODERATE"
+     },
+     "drought": {
+      "score": 25,
+      "level": "MODERATE"
+     },
+     "heat": {
+      "score": 25,
+      "level": "MODERATE"
+     }
+    },
+    "composite": {
+     "score": 25,
+     "level": "MODERATE",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "STANDARD_TERMS_MONITOR",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "band-edge-49",
+   "crop": "cassava",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 49.4,
+     "HAND": 49.4,
+     "DIST_RIVER": 49.4,
+     "GSW_OCC_500M": 49.4,
+     "RX5DAY": 49.4
+    },
+    "drought": {
+     "DRT_FREQ": 49.4,
+     "DRY_SPELLS": 49.4,
+     "CDD_MAX": 49.4,
+     "ONSET_SD": 49.4,
+     "RAIN_SEASON": 49.4,
+     "RAIN_TREND": 49.4
+    },
+    "heat": {
+     "HEAT_DAYS": 49.4,
+     "HEAT_FREQ": 49.4,
+     "HEAT_TREND": 49.4
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 49,
+      "level": "MODERATE"
+     },
+     "drought": {
+      "score": 49,
+      "level": "MODERATE"
+     },
+     "heat": {
+      "score": 49,
+      "level": "MODERATE"
+     }
+    },
+    "composite": {
+     "score": 49,
+     "level": "MODERATE",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "STANDARD_TERMS_MONITOR",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "band-edge-74",
+   "crop": "yam",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 74.4,
+     "HAND": 74.4,
+     "DIST_RIVER": 74.4,
+     "GSW_OCC_500M": 74.4,
+     "RX5DAY": 74.4
+    },
+    "drought": {
+     "DRT_FREQ": 74.4,
+     "DRY_SPELLS": 74.4,
+     "CDD_MAX": 74.4,
+     "ONSET_SD": 74.4,
+     "RAIN_SEASON": 74.4,
+     "RAIN_TREND": 74.4
+    },
+    "heat": {
+     "HEAT_DAYS": 74.4,
+     "HEAT_FREQ": 74.4,
+     "HEAT_TREND": 74.4
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 74,
+      "level": "HIGH"
+     },
+     "drought": {
+      "score": 74,
+      "level": "HIGH"
+     },
+     "heat": {
+      "score": 74,
+      "level": "HIGH"
+     }
+    },
+    "composite": {
+     "score": 74,
+     "level": "HIGH",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "REQUIRE_INSURANCE_OR_REDUCED_LTV",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [
+      "FLD_HISTORICAL_INUNDATION",
+      "FLD_LOW_HAND",
+      "FLD_NEAR_MAJOR_RIVER"
+     ],
+     "drought": [
+      "DRT_FREQUENT_DROUGHT",
+      "DRT_DRY_SPELLS",
+      "DRT_LONG_DRY_RUNS"
+     ],
+     "heat": [
+      "HT_SENSITIVE_STAGE_HEAT",
+      "HT_FREQUENT_HOT_SEASONS",
+      "HT_RISING_TREND"
+     ]
+    }
+   }
+  },
+  {
+   "name": "floor-flood-extreme",
+   "crop": "maize",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 95,
+     "HAND": 95,
+     "DIST_RIVER": 95,
+     "GSW_OCC_500M": 95,
+     "RX5DAY": 95
+    },
+    "drought": {
+     "DRT_FREQ": 10,
+     "DRY_SPELLS": 10,
+     "CDD_MAX": 10,
+     "ONSET_SD": 10,
+     "RAIN_SEASON": 10,
+     "RAIN_TREND": 10
+    },
+    "heat": {
+     "HEAT_DAYS": 10,
+     "HEAT_FREQ": 10,
+     "HEAT_TREND": 10
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 95,
+      "level": "EXTREME"
+     },
+     "drought": {
+      "score": 10,
+      "level": "LOW"
+     },
+     "heat": {
+      "score": 10,
+      "level": "LOW"
+     }
+    },
+    "composite": {
+     "score": 81,
+     "level": "EXTREME",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "MANUAL_REVIEW",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [
+      "FLD_HISTORICAL_INUNDATION",
+      "FLD_LOW_HAND",
+      "FLD_NEAR_MAJOR_RIVER"
+     ],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "floor-drought-extreme",
+   "crop": "rice",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 5,
+     "HAND": 5,
+     "DIST_RIVER": 5,
+     "GSW_OCC_500M": 5,
+     "RX5DAY": 5
+    },
+    "drought": {
+     "DRT_FREQ": 92,
+     "DRY_SPELLS": 92,
+     "CDD_MAX": 92,
+     "ONSET_SD": 92,
+     "RAIN_SEASON": 92,
+     "RAIN_TREND": 92
+    },
+    "heat": {
+     "HEAT_DAYS": 8,
+     "HEAT_FREQ": 8,
+     "HEAT_TREND": 8
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 5,
+      "level": "LOW"
+     },
+     "drought": {
+      "score": 92,
+      "level": "EXTREME"
+     },
+     "heat": {
+      "score": 8,
+      "level": "LOW"
+     }
+    },
+    "composite": {
+     "score": 78,
+     "level": "EXTREME",
+     "dominant_hazard": "drought"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "MANUAL_REVIEW",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [
+      "DRT_FREQUENT_DROUGHT",
+      "DRT_DRY_SPELLS",
+      "DRT_LONG_DRY_RUNS"
+     ],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "floor-heat-extreme",
+   "crop": "cowpea",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 10,
+     "HAND": 10,
+     "DIST_RIVER": 10,
+     "GSW_OCC_500M": 10,
+     "RX5DAY": 10
+    },
+    "drought": {
+     "DRT_FREQ": 10,
+     "DRY_SPELLS": 10,
+     "CDD_MAX": 10,
+     "ONSET_SD": 10,
+     "RAIN_SEASON": 10,
+     "RAIN_TREND": 10
+    },
+    "heat": {
+     "HEAT_DAYS": 96,
+     "HEAT_FREQ": 96,
+     "HEAT_TREND": 96
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 10,
+      "level": "LOW"
+     },
+     "drought": {
+      "score": 10,
+      "level": "LOW"
+     },
+     "heat": {
+      "score": 96,
+      "level": "EXTREME"
+     }
+    },
+    "composite": {
+     "score": 82,
+     "level": "EXTREME",
+     "dominant_hazard": "heat"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "MANUAL_REVIEW",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [],
+     "heat": [
+      "HT_SENSITIVE_STAGE_HEAT",
+      "HT_FREQUENT_HOT_SEASONS",
+      "HT_RISING_TREND"
+     ]
+    }
+   }
+  },
+  {
+   "name": "tie-flood-drought",
+   "crop": "maize",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 60,
+     "HAND": 60,
+     "DIST_RIVER": 60,
+     "GSW_OCC_500M": 60,
+     "RX5DAY": 60
+    },
+    "drought": {
+     "DRT_FREQ": 60,
+     "DRY_SPELLS": 60,
+     "CDD_MAX": 60,
+     "ONSET_SD": 60,
+     "RAIN_SEASON": 60,
+     "RAIN_TREND": 60
+    },
+    "heat": {
+     "HEAT_DAYS": 30,
+     "HEAT_FREQ": 30,
+     "HEAT_TREND": 30
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 60,
+      "level": "HIGH"
+     },
+     "drought": {
+      "score": 60,
+      "level": "HIGH"
+     },
+     "heat": {
+      "score": 30,
+      "level": "MODERATE"
+     }
+    },
+    "composite": {
+     "score": 53,
+     "level": "HIGH",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "REQUIRE_INSURANCE_OR_REDUCED_LTV",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [
+      "FLD_HISTORICAL_INUNDATION",
+      "FLD_LOW_HAND",
+      "FLD_NEAR_MAJOR_RIVER"
+     ],
+     "drought": [
+      "DRT_FREQUENT_DROUGHT",
+      "DRT_DRY_SPELLS",
+      "DRT_LONG_DRY_RUNS"
+     ],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "tie-drought-heat",
+   "crop": "sorghum",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 30,
+     "HAND": 30,
+     "DIST_RIVER": 30,
+     "GSW_OCC_500M": 30,
+     "RX5DAY": 30
+    },
+    "drought": {
+     "DRT_FREQ": 70,
+     "DRY_SPELLS": 70,
+     "CDD_MAX": 70,
+     "ONSET_SD": 70,
+     "RAIN_SEASON": 70,
+     "RAIN_TREND": 70
+    },
+    "heat": {
+     "HEAT_DAYS": 70,
+     "HEAT_FREQ": 70,
+     "HEAT_TREND": 70
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 30,
+      "level": "MODERATE"
+     },
+     "drought": {
+      "score": 70,
+      "level": "HIGH"
+     },
+     "heat": {
+      "score": 70,
+      "level": "HIGH"
+     }
+    },
+    "composite": {
+     "score": 60,
+     "level": "HIGH",
+     "dominant_hazard": "drought"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "REQUIRE_INSURANCE_OR_REDUCED_LTV",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [
+      "DRT_FREQUENT_DROUGHT",
+      "DRT_DRY_SPELLS",
+      "DRT_LONG_DRY_RUNS"
+     ],
+     "heat": [
+      "HT_SENSITIVE_STAGE_HEAT",
+      "HT_FREQUENT_HOT_SEASONS",
+      "HT_RISING_TREND"
+     ]
+    }
+   }
+  },
+  {
+   "name": "no-sentinel1-maize",
+   "crop": "maize",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": null,
+     "HAND": 70,
+     "DIST_RIVER": 70,
+     "GSW_OCC_500M": 70,
+     "RX5DAY": 70
+    },
+    "drought": {
+     "DRT_FREQ": 40,
+     "DRY_SPELLS": 40,
+     "CDD_MAX": 40,
+     "ONSET_SD": 40,
+     "RAIN_SEASON": 40,
+     "RAIN_TREND": 40
+    },
+    "heat": {
+     "HEAT_DAYS": 40,
+     "HEAT_FREQ": 40,
+     "HEAT_TREND": 40
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 0,
+    "missing_indicators": 1
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 70,
+      "level": "HIGH"
+     },
+     "drought": {
+      "score": 40,
+      "level": "MODERATE"
+     },
+     "heat": {
+      "score": 40,
+      "level": "MODERATE"
+     }
+    },
+    "composite": {
+     "score": 60,
+     "level": "HIGH",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.59,
+     "level": "MEDIUM"
+    },
+    "recommendation": {
+     "code": "REQUIRE_INSURANCE_OR_REDUCED_LTV",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [
+      "FLD_LOW_HAND",
+      "FLD_NEAR_MAJOR_RIVER",
+      "FLD_SEASONAL_WATER_NEARBY"
+     ],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "no-sentinel1-low-confidence",
+   "crop": "cassava",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": null,
+     "HAND": 20,
+     "DIST_RIVER": 20,
+     "GSW_OCC_500M": 20,
+     "RX5DAY": 20
+    },
+    "drought": {
+     "DRT_FREQ": 20,
+     "DRY_SPELLS": 20,
+     "CDD_MAX": 20,
+     "ONSET_SD": 20,
+     "RAIN_SEASON": 20,
+     "RAIN_TREND": 20
+    },
+    "heat": {
+     "HEAT_DAYS": 20,
+     "HEAT_FREQ": 20,
+     "HEAT_TREND": 20
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 0.4,
+    "source_agreement": 0.0,
+    "record_completeness": 0.7,
+    "s1_seasons_observed": 0,
+    "missing_indicators": 2
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 20,
+      "level": "LOW"
+     },
+     "drought": {
+      "score": 20,
+      "level": "LOW"
+     },
+     "heat": {
+      "score": 20,
+      "level": "LOW"
+     }
+    },
+    "composite": {
+     "score": 20,
+     "level": "LOW",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.0,
+     "level": "LOW"
+    },
+    "recommendation": {
+     "code": "MANUAL_REVIEW",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "flood-only-hand-and-rain",
+   "crop": "rice",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": null,
+     "HAND": 80,
+     "DIST_RIVER": null,
+     "GSW_OCC_500M": null,
+     "RX5DAY": 80
+    },
+    "drought": {
+     "DRT_FREQ": 30,
+     "DRY_SPELLS": 30,
+     "CDD_MAX": 30,
+     "ONSET_SD": 30,
+     "RAIN_SEASON": 30,
+     "RAIN_TREND": 30
+    },
+    "heat": {
+     "HEAT_DAYS": 30,
+     "HEAT_FREQ": 30,
+     "HEAT_TREND": 30
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 0,
+    "missing_indicators": 3
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 80,
+      "level": "EXTREME"
+     },
+     "drought": {
+      "score": 30,
+      "level": "MODERATE"
+     },
+     "heat": {
+      "score": 30,
+      "level": "MODERATE"
+     }
+    },
+    "composite": {
+     "score": 68,
+     "level": "HIGH",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.29,
+     "level": "LOW"
+    },
+    "recommendation": {
+     "code": "MANUAL_REVIEW",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [
+      "FLD_LOW_HAND",
+      "FLD_EXTREME_RAINFALL"
+     ],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "trend-significant",
+   "crop": "maize",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 40,
+     "HAND": 40,
+     "DIST_RIVER": 40,
+     "GSW_OCC_500M": 40,
+     "RX5DAY": 40
+    },
+    "drought": {
+     "DRT_FREQ": 40,
+     "DRY_SPELLS": 40,
+     "CDD_MAX": 40,
+     "ONSET_SD": 40,
+     "RAIN_SEASON": 40,
+     "RAIN_TREND": 100
+    },
+    "heat": {
+     "HEAT_DAYS": 40,
+     "HEAT_FREQ": 40,
+     "HEAT_TREND": 100
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.02,
+    "HEAT_TREND": 0.02
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 40,
+      "level": "MODERATE"
+     },
+     "drought": {
+      "score": 43,
+      "level": "MODERATE"
+     },
+     "heat": {
+      "score": 49,
+      "level": "MODERATE"
+     }
+    },
+    "composite": {
+     "score": 43,
+     "level": "MODERATE",
+     "dominant_hazard": "heat"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "STANDARD_TERMS_MONITOR",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [
+      "DRT_DECLINING_TREND"
+     ],
+     "heat": [
+      "HT_RISING_TREND"
+     ]
+    }
+   }
+  },
+  {
+   "name": "trend-not-significant",
+   "crop": "maize",
+   "state": "Kaduna",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 40,
+     "HAND": 40,
+     "DIST_RIVER": 40,
+     "GSW_OCC_500M": 40,
+     "RX5DAY": 40
+    },
+    "drought": {
+     "DRT_FREQ": 40,
+     "DRY_SPELLS": 40,
+     "CDD_MAX": 40,
+     "ONSET_SD": 40,
+     "RAIN_SEASON": 40,
+     "RAIN_TREND": 100
+    },
+    "heat": {
+     "HEAT_DAYS": 40,
+     "HEAT_FREQ": 40,
+     "HEAT_TREND": 100
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.5,
+    "HEAT_TREND": 0.1
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 40,
+      "level": "MODERATE"
+     },
+     "drought": {
+      "score": 41,
+      "level": "MODERATE"
+     },
+     "heat": {
+      "score": 42,
+      "level": "MODERATE"
+     }
+    },
+    "composite": {
+     "score": 41,
+     "level": "MODERATE",
+     "dominant_hazard": "heat"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "STANDARD_TERMS_MONITOR",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "mixed-north-dry",
+   "crop": "sorghum",
+   "state": "Kano",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 15,
+     "HAND": 15,
+     "DIST_RIVER": 15,
+     "GSW_OCC_500M": 15,
+     "RX5DAY": 15
+    },
+    "drought": {
+     "DRT_FREQ": 85,
+     "DRY_SPELLS": 85,
+     "CDD_MAX": 85,
+     "ONSET_SD": 60,
+     "RAIN_SEASON": 95,
+     "RAIN_TREND": 85
+    },
+    "heat": {
+     "HEAT_DAYS": 75,
+     "HEAT_FREQ": 75,
+     "HEAT_TREND": 50
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 15,
+      "level": "LOW"
+     },
+     "drought": {
+      "score": 82,
+      "level": "EXTREME"
+     },
+     "heat": {
+      "score": 71,
+      "level": "HIGH"
+     }
+    },
+    "composite": {
+     "score": 70,
+     "level": "HIGH",
+     "dominant_hazard": "drought"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "REQUIRE_INSURANCE_OR_REDUCED_LTV",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [],
+     "drought": [
+      "DRT_FREQUENT_DROUGHT",
+      "DRT_DRY_SPELLS",
+      "DRT_LONG_DRY_RUNS"
+     ],
+     "heat": [
+      "HT_SENSITIVE_STAGE_HEAT",
+      "HT_FREQUENT_HOT_SEASONS"
+     ]
+    }
+   }
+  },
+  {
+   "name": "mixed-floodplain",
+   "crop": "rice",
+   "state": "Kogi",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 80,
+     "HAND": 98,
+     "DIST_RIVER": 90,
+     "GSW_OCC_500M": 80,
+     "RX5DAY": 40
+    },
+    "drought": {
+     "DRT_FREQ": 20,
+     "DRY_SPELLS": 20,
+     "CDD_MAX": 20,
+     "ONSET_SD": 20,
+     "RAIN_SEASON": 20,
+     "RAIN_TREND": 20
+    },
+    "heat": {
+     "HEAT_DAYS": 35,
+     "HEAT_FREQ": 35,
+     "HEAT_TREND": 35
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 83,
+      "level": "EXTREME"
+     },
+     "drought": {
+      "score": 20,
+      "level": "LOW"
+     },
+     "heat": {
+      "score": 35,
+      "level": "MODERATE"
+     }
+    },
+    "composite": {
+     "score": 71,
+     "level": "HIGH",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "REQUIRE_INSURANCE_OR_REDUCED_LTV",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [
+      "FLD_LOW_HAND",
+      "FLD_HISTORICAL_INUNDATION",
+      "FLD_NEAR_MAJOR_RIVER"
+     ],
+     "drought": [],
+     "heat": []
+    }
+   }
+  },
+  {
+   "name": "band-edge-75",
+   "crop": "yam",
+   "state": "Benue",
+   "percentiles": {
+    "flood": {
+     "INUND_FREQ": 75,
+     "HAND": 75,
+     "DIST_RIVER": 75,
+     "GSW_OCC_500M": 75,
+     "RX5DAY": 75
+    },
+    "drought": {
+     "DRT_FREQ": 75,
+     "DRY_SPELLS": 75,
+     "CDD_MAX": 75,
+     "ONSET_SD": 75,
+     "RAIN_SEASON": 75,
+     "RAIN_TREND": 75
+    },
+    "heat": {
+     "HEAT_DAYS": 75,
+     "HEAT_FREQ": 75,
+     "HEAT_TREND": 75
+    }
+   },
+   "trend_p": {
+    "RAIN_TREND": 0.01,
+    "HEAT_TREND": 0.01
+   },
+   "confidence": {
+    "resolution_factor": 1.0,
+    "source_agreement": 0.8,
+    "record_completeness": 1.0,
+    "s1_seasons_observed": 6,
+    "missing_indicators": 0
+   },
+   "expected": {
+    "hazards": {
+     "flood": {
+      "score": 75,
+      "level": "EXTREME"
+     },
+     "drought": {
+      "score": 75,
+      "level": "EXTREME"
+     },
+     "heat": {
+      "score": 75,
+      "level": "EXTREME"
+     }
+    },
+    "composite": {
+     "score": 75,
+     "level": "EXTREME",
+     "dominant_hazard": "flood"
+    },
+    "confidence": {
+     "score": 0.94,
+     "level": "HIGH"
+    },
+    "recommendation": {
+     "code": "MANUAL_REVIEW",
+     "policy_version": "terratrix_default_v1"
+    },
+    "reasons": {
+     "flood": [
+      "FLD_HISTORICAL_INUNDATION",
+      "FLD_LOW_HAND",
+      "FLD_NEAR_MAJOR_RIVER"
+     ],
+     "drought": [
+      "DRT_FREQUENT_DROUGHT",
+      "DRT_DRY_SPELLS",
+      "DRT_LONG_DRY_RUNS"
+     ],
+     "heat": [
+      "HT_SENSITIVE_STAGE_HEAT",
+      "HT_FREQUENT_HOT_SEASONS",
+      "HT_RISING_TREND"
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -157,7 +157,7 @@ def source_agreement(correlations: npt.ArrayLike) -> GateResult:
 
 
 def golden_reports() -> GateResult:
-    return skipped("golden_reports", "fixtures arrive with M1-B4")
+    return skipped("golden_reports", "runs in CI: packages/scoring/tests/test_golden.py (M1-B4)")
 
 
 def raise_for_blocking(results: Sequence[GateResult]) -> None:
