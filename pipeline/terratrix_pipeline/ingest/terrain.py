@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from pathlib import Path
 
 import httpx
@@ -55,9 +56,10 @@ def gsw_tiles(bbox: BBox) -> list[str]:
     return sorted(names)
 
 
-def _download(client: httpx.Client, url: str, path: Path) -> Path | None:
-    if path.exists():
-        return path
+RETRIES = 5
+
+
+def _fetch(client: httpx.Client, url: str, path: Path) -> Path | None:
     with client.stream("GET", url) as resp:
         if resp.status_code == 404:
             return None
@@ -68,6 +70,24 @@ def _download(client: httpx.Client, url: str, path: Path) -> Path | None:
                 fh.write(chunk)
     tmp.rename(path)
     return path
+
+
+def _download(client: httpx.Client, url: str, path: Path) -> Path | None:
+    """Fetch `url` to `path` (kept if present). Network errors and 5xx are retried with backoff."""
+    if path.exists():
+        return path
+    for attempt in range(1, RETRIES + 1):
+        try:
+            return _fetch(client, url, path)
+        except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+            retryable = (
+                not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code >= 500
+            )
+            if not retryable or attempt == RETRIES:
+                raise
+            log.warning("%s: %s; retry %d/%d", path.name, exc, attempt, RETRIES - 1)
+            time.sleep(2**attempt)
+    raise AssertionError("unreachable")
 
 
 def download(bbox: BBox, out_dir: Path, *, timeout: float = 300.0) -> tuple[list[Path], list[Path]]:

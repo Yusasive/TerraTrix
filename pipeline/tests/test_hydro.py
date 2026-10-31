@@ -126,3 +126,30 @@ def test_terrain_tile_names() -> None:
     assert terrain.dem_tile_name(7, 6) == "Copernicus_DSM_COG_10_N07_00_E006_00_DEM"
     assert terrain.gsw_tile_name(7.5, 6.5) == "occurrence_0E_10Nv1_4_2021"
     assert terrain.dem_tiles(BBox(6.0, 7.0, 8.0, 8.0)) == [(7, 6), (7, 7)]
+
+
+def test_download_retries_dropped_connections(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import httpx
+
+    from terratrix_pipeline.ingest import terrain
+
+    monkeypatch.setattr(terrain.time, "sleep", lambda _s: None)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise httpx.RemoteProtocolError("Server disconnected", request=request)
+        return httpx.Response(200, content=b"tile")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        path = terrain._download(client, "https://x/t.tif", tmp_path / "t.tif")
+    assert path is not None
+    assert path.read_bytes() == b"tile"
+    assert calls["n"] == 3
+
+    def missing(_r: httpx.Request) -> httpx.Response:
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(missing)) as client:
+        assert terrain._download(client, "https://x/o.tif", tmp_path / "o.tif") is None
