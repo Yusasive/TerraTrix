@@ -72,7 +72,7 @@ flowchart LR
 | Hazard | Dataset | Resolution | Period used | Role |
 |---|---|---|---|---|
 | Drought | CHIRPS v2.0 daily rainfall | 0.05° (~5.5 km) | 30 seasons | Primary rainfall |
-| Drought (check) | ERA5-Land total precipitation | 0.1° (~9 km) | 30 seasons | Source agreement for confidence only |
+| Drought (check) | ERA5 on single levels, post-processed daily statistics: total precipitation, daily sum, UTC days **[R20]** | 0.25° (~28 km) | 30 seasons | Source agreement for confidence only (CC-BY 4.0) |
 | Heat | ERA5-Land post-processed daily statistics: 2 m temperature, daily maximum of hourly values, days in UTC+01:00 | 0.1° (~9 km) | 30 seasons | Primary temperature (CC-BY 4.0, DOI 10.24381/cds.e9c9c792) |
 | Flood | Copernicus DEM GLO-30 | 30 m | Static | Elevation, HAND, river network |
 | Flood | JRC Global Surface Water occurrence | 30 m | 1984 onward | Seasonal water nearby |
@@ -411,7 +411,7 @@ confidence = 0.30 × resolution + 0.30 × source agreement + 0.20 × completenes
 | Component | Meaning |
 |---|---|
 | Resolution | 1.0 when 30 m flood data exists and the climate pixels lie fully inside Nigeria; lower near borders and coasts and in privacy mode |
-| Source agreement | Correlation of seasonal rainfall between CHIRPS and ERA5-Land for the location, limited to 0 to 1 |
+| Source agreement | Correlation of seasonal rainfall between CHIRPS and ERA5 (0.25°) for the location, limited to 0 to 1 **[R20]** |
 | Completeness | Share of the historical record with valid data |
 | Flood coverage | Usable Sentinel-1 peak-season observations ÷ 6, at most 1 |
 
@@ -515,6 +515,7 @@ re-examined with pilot outcomes for v1.1 (TRD §24.5).
 | R17 | Steps at zone-group edges | Accepted | They reflect real calendar differences; blending windows would invent calendars (*revisit*) | No change |
 | R18 | Ties at the ends of the distribution | A value shared at the minimum ranks 0, at the maximum 100; interior ties keep the middle rank | Found while checking R14: zero-inflated hazards must rank as least exposed, not moderate. Also applies to `INUND_FREQ` (never flooded ranks 0, previously about 20) | **Changed** |
 | R19 | Drought ranks across different planting windows | Open (*revisit* for v1.1) | First publish (2026.10-dev1): Ile-Ife scored 63 (High) against an expected Low/Moderate. South-west maize is planted mid-March in the early rains, so its window collects less rain than middle-belt windows over the May–August peak, and `DRT_FREQ` is 0 for over half of cells, so a single national-scale drought season in 30 ranks about 70th. Options: rank within zone group, or rank `DRT_FREQ` among non-zero cells only | No change yet |
+| R20 | Second rainfall source for source agreement | ERA5 single levels (0.25°, daily sum) instead of ERA5-Land (0.1°) | The ERA5-Land daily-statistics product omits accumulated variables, including precipitation (CDS dataset description), and the hourly route needs about 360 requests. Decided 15 Nov 2026 (product owner). ERA5 is coarser, so agreement reads lower where rain is patchy: *revisit* the 0.3 and 15% thresholds on the first full run | Source agreement values, confidence |
 
 ### 13.2 Product (M0-D5)
 

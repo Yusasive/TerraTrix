@@ -11,7 +11,7 @@ from pathlib import Path
 
 from terratrix_pipeline import publish
 from terratrix_pipeline.compute import flood, flood_cells, flood_stack, heat, rainfall
-from terratrix_pipeline.ingest import boundaries, chirps, era5land, terrain
+from terratrix_pipeline.ingest import boundaries, chirps, era5land, era5precip, terrain
 from terratrix_pipeline.prepare import aez
 from terratrix_pipeline.prepare import cells as cells_stage
 from terratrix_pipeline.regions import NIGERIA, BBox
@@ -138,6 +138,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--tiles", type=Path, default=Path("data/derived/flood"))
     p.add_argument("--out", type=Path, default=Path("data/derived/cog/flood_stack_30m.tif"))
 
+    p = sub.add_parser(
+        "ingest-era5-precip",
+        help="Download ERA5 daily total precipitation (CDS), the source-agreement check",
+    )
+    p.add_argument("--years", type=_years, required=True, help="e.g. 1996-2025")
+    p.add_argument("--out", type=Path, default=Path("data/raw/era5_precip"))
+
     p = sub.add_parser("build-aez", help="Agro-ecological zone map from CHIRPS rainfall")
     p.add_argument("--chirps", type=Path, default=Path("data/raw/chirps"))
     p.add_argument("--out", type=Path, default=Path("data/derived/aez"))
@@ -228,6 +235,8 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "ingest-chirps":
         chirps.ingest(args.years, args.out, NIGERIA, workers=args.workers)
+    elif args.command == "ingest-era5-precip":
+        era5precip.ingest(args.years, args.out, NIGERIA)
     elif args.command == "ingest-era5land":
         era5land.ingest(args.years, args.out, NIGERIA, parallel=args.parallel)
     elif args.command == "compute-rainfall":
