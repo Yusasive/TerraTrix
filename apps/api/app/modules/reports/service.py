@@ -54,6 +54,7 @@ H3_RESOLUTION = 7
 IDEMPOTENCY_LOCK_S = 60
 UNIT_PRICE_KOBO = 0  # pilot pricing; set per plan with billing (M3)
 DATA_SOURCES = ["CHIRPS_V2", "GRID3_BOUNDARIES"]
+FLOOD_SOURCES = ["COPERNICUS_DEM_GLO30", "JRC_GSW_V1_4"]
 NOT_AVAILABLE = "Not yet available in this data version."
 
 
@@ -116,6 +117,52 @@ def _drought_block(row: Any, crop: Crop, window: int, cfg: ModelConfig) -> dict[
             else round(v("ONSET_SD") or 0, 1),
             "rainfall_trend_mm_per_decade": None if trend is None else round(trend * 10, 1),
             "rainfall_trend_significant": p is not None and p < cfg.trend_significance_p,
+        },
+        "reasons": [
+            {"code": r.code, "text": r.text} for r in select_reasons(result, variables, cfg)
+        ],
+    }
+
+
+CELL_RESOLUTION_M = 2400  # an H3 res-7 hexagon is about 2.4 km across
+
+
+def _flood_block(row: Any, cfg: ModelConfig) -> dict[str, Any]:
+    """Flood from the cell's average 30 m layers (the fallback of ARCHITECTURE §8.6).
+
+    Stated as such in the response: it describes the surrounding area, not the plot, and
+    leaves out Sentinel-1 flood history until that data exists.
+    """
+    ind = json.loads(row.indicators) if isinstance(row.indicators, str) else row.indicators
+    flood = ind["flood"]
+    values, pct = flood["values"], flood["percentiles"]
+    inputs = {code: IndicatorInput(percentile=p) for code, p in pct.items() if p is not None}
+    result = subscore(Hazard.FLOOD, inputs, cfg)
+    if result.score != row.flood_cell_score:  # the stored score must be reproducible
+        log.error("flood_score_mismatch", stored=row.flood_cell_score, recomputed=result.score)
+
+    def v(code: str) -> float | None:
+        x = values.get(code)
+        return None if x is None else float(x)
+
+    hand, dist, gsw = v("HAND"), v("DIST_RIVER"), v("GSW_OCC_500M")
+    variables: dict[str, dict[str, object]] = {
+        "HAND": {"x": round(hand or 0, 1)},
+        "DIST_RIVER": {"d": round((dist or 0) / 1000, 1)},
+        "GSW_OCC_500M": {},
+        "RX5DAY": {},
+    }
+    return {
+        "score": row.flood_cell_score,
+        "level": band_for(row.flood_cell_score, cfg.bands).value,
+        "resolution_m": CELL_RESOLUTION_M,
+        "basis": "cell_average",
+        "evidence": {
+            "height_above_nearest_drainage_m": None if hand is None else round(hand, 1),
+            "distance_to_major_river_km": None if dist is None else round(dist / 1000, 1),
+            "surface_water_occurrence_pct": None if gsw is None else round(gsw),
+            "max_5day_rainfall_mm": v("RX5DAY"),
+            "satellite_flood_history_included": False,
         },
         "reasons": [
             {"code": r.code, "text": r.text} for r in select_reasons(result, variables, cfg)
@@ -336,13 +383,24 @@ class ReportService:
             ).scalar_one() and principal.livemode
 
             gcal = self.calendars.calendar_for(crop, zone)
+            has_flood = scores.flood_cell_score is not None
             notices = [
                 {
                     "code": "DATA_HAZARDS_PENDING",
-                    "text": "Flood and heat scores are not yet "
-                    "available, so no composite score or recommendation is given.",
+                    "text": ("Heat" if has_flood else "Flood and heat")
+                    + " scores are not yet available, so no composite score or "
+                    "recommendation is given.",
                 }
             ]
+            if has_flood:
+                notices.append(
+                    {
+                        "code": "FLOOD_CELL_AVERAGE",
+                        "text": "The flood score describes the surrounding area "
+                        "(about 5 km²), not the exact plot, and does not yet include "
+                        "satellite flood history.",
+                    }
+                )
             if not gcal.typical:
                 notices.append(
                     {"code": "CROP_ATYPICAL_ZONE", "text": render("CROP_ATYPICAL_ZONE", {})}
@@ -383,7 +441,9 @@ class ReportService:
                     "confidence": None,
                 },
                 "breakdown": {
-                    "flood_risk": _unavailable({"resolution_m": 30}),
+                    "flood_risk": _flood_block(scores, self.cfg)
+                    if has_flood
+                    else _unavailable({"resolution_m": 30}),
                     "drought_risk": _drought_block(scores, crop, body.historical_years, self.cfg),
                     "heat_stress": _unavailable({"resolution_km": 9}),
                 },
@@ -394,7 +454,7 @@ class ReportService:
                     "model_version": versions.active_model_version,
                     "data_version": versions.active_data_version,
                     "historical_years": body.historical_years,
-                    "data_sources": DATA_SOURCES,
+                    "data_sources": DATA_SOURCES + (FLOOD_SOURCES if has_flood else []),
                 },
             }
 

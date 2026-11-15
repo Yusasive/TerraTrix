@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 from terratrix_pipeline import publish
-from terratrix_pipeline.compute import flood, flood_stack, heat, rainfall
+from terratrix_pipeline.compute import flood, flood_cells, flood_stack, heat, rainfall
 from terratrix_pipeline.ingest import boundaries, chirps, era5land, terrain
 from terratrix_pipeline.prepare import aez
 from terratrix_pipeline.prepare import cells as cells_stage
@@ -32,6 +32,9 @@ def run_publish(args: argparse.Namespace) -> None:
     cfg = load_config(args.model)
     cells = pd.read_csv(args.cells)
     bounds = boundaries.load(args.boundaries)
+    flood = None
+    if args.flood_stack is not None:
+        flood = flood_cells.cell_flood(args.flood_stack, cells["cell_id"].tolist())
     with xr.open_dataset(args.rainfall, engine="h5netcdf") as rain:
         crop, bucket = Crop(rain.attrs["crop"]), PlantingBucket(rain.attrs["bucket"])
         window = int(rain.sizes.get("year", 30))
@@ -43,6 +46,7 @@ def run_publish(args: argparse.Namespace) -> None:
             crop=crop,
             bucket=bucket,
             window=window,
+            flood=flood,
         )
         rain_attrs = dict(rain.attrs)
     previous = asyncio.run(publish.previous_quantiles(args.dsn, crop, bucket, window))
@@ -57,7 +61,12 @@ def run_publish(args: argparse.Namespace) -> None:
     )
     prepared.qa["reference"] = publish.reference_check(prepared, cells, args.reference, cfg)
     lineage = {
-        "hazards": ["drought"],
+        "hazards": ["drought", *(["flood"] if flood is not None else [])],
+        **(
+            {"flood": {"stack": args.flood_stack.name, "indicators_missing": ["INUND_FREQ"]}}
+            if flood is not None
+            else {}
+        ),
         "rainfall": {"source": rain_attrs.get("source"), "years": rain_attrs.get("years")},
         "aez": "rainfall LGP v1.0 (provisional, methodology R15)",
         "boundaries": {"source": boundaries.SOURCE, "sha256": bounds.checksums},
@@ -178,6 +187,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--rainfall", type=Path, required=True, help="compute-rainfall output (.nc)")
     p.add_argument("--cells", type=Path, default=Path("data/derived/cells/cells_res7.csv.gz"))
     p.add_argument("--boundaries", type=Path, default=Path("data/raw/boundaries"))
+    p.add_argument(
+        "--flood-stack",
+        type=Path,
+        default=None,
+        help="flood stack COG (build-flood-stack); adds cell flood scores to the version",
+    )
     p.add_argument("--model", default="1.0")
     p.add_argument("--calendar", default="1.0")
     p.add_argument("--dsn", default=os.environ.get("TT_PUBLISH_DSN", publish.dsn_default()))

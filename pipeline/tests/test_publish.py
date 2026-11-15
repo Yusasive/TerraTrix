@@ -17,6 +17,7 @@ import shapely
 import xarray as xr
 
 from terratrix_pipeline import publish
+from terratrix_pipeline.compute.flood_cells import CellFlood
 from terratrix_pipeline.ingest.boundaries import Area, Boundaries
 from terratrix_scoring import Crop, PlantingBucket, load_config
 
@@ -83,7 +84,34 @@ def _cells(n_north: int = 3, n_south: int = 2) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _prepare(cells: pd.DataFrame, data_version: str = "test") -> publish.Prepared:
+def _flood(cells: pd.DataFrame) -> CellFlood:
+    """Low-lying, near-river cells in the south; high and far from rivers in the north."""
+    n = len(cells)
+    south = (cells["chirps_px"] == 2).to_numpy()
+    frame = pd.DataFrame(
+        {
+            "cell_id": cells["cell_id"],
+            "HAND": np.where(south, 1.0, 40.0),
+            "DIST_RIVER": np.where(south, 200.0, 9000.0),
+            "GSW_OCC_500M": np.where(south, 60.0, 0.0),
+            "n_valid": 49,
+        }
+    )
+    rng = np.random.default_rng(0)
+    samples = {
+        "HAND": np.concatenate([frame["HAND"].to_numpy(), rng.uniform(0, 60, 400)]),
+        "DIST_RIVER": np.concatenate([frame["DIST_RIVER"].to_numpy(), rng.uniform(0, 12000, 400)]),
+        "GSW_OCC_500M": np.concatenate(
+            [frame["GSW_OCC_500M"].to_numpy(), rng.uniform(0, 100, 400)]
+        ),
+    }
+    assert len(frame) == n
+    return CellFlood(cells=frame, samples=samples)
+
+
+def _prepare(
+    cells: pd.DataFrame, data_version: str = "test", flood: CellFlood | None = None
+) -> publish.Prepared:
     return publish.prepare(
         cells,
         _rainfall(),
@@ -92,6 +120,7 @@ def _prepare(cells: pd.DataFrame, data_version: str = "test") -> publish.Prepare
         crop=Crop.MAIZE,
         bucket=PlantingBucket.MAIN,
         window=30,
+        flood=flood,
     )
 
 
@@ -184,7 +213,7 @@ def test_load_publishes_and_activates() -> None:
         checksums={},
     )
     version = f"test-{uuid.uuid4().hex[:8]}"
-    prepared = _prepare(cells, version)
+    prepared = _prepare(cells, version, _flood(cells))
 
     async def run() -> None:
         kwargs = dict(
@@ -193,7 +222,7 @@ def test_load_publishes_and_activates() -> None:
             cells=cells,
             boundaries=boundaries,
             prepared=prepared,
-            lineage={"hazards": ["drought"]},
+            lineage={"hazards": ["drought", "flood"]},
             crop=Crop.MAIZE,
             bucket=PlantingBucket.MAIN,
             window=30,
@@ -217,6 +246,19 @@ def test_load_publishes_and_activates() -> None:
                 version,
             )
             assert len(q) == 101
+            hand = await conn.fetchval(
+                "SELECT quantiles FROM ref.percentile_tables WHERE data_version=$1 AND indicator='HAND'",
+                version,
+            )
+            assert len(hand) == 101
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM ref.cell_scores WHERE data_version=$1 "
+                    "AND flood_cell_score IS NOT NULL",
+                    version,
+                )
+                == 5
+            )
             partition = await conn.fetchval(
                 "SELECT count(*) FROM pg_inherits WHERE inhparent = 'ref.cell_scores'::regclass "
                 "AND inhrelid::regclass::text = $1",
@@ -230,3 +272,24 @@ def test_load_publishes_and_activates() -> None:
             await publish.load(DSN, data_version=version, **kwargs)  # type: ignore[arg-type]
 
     asyncio.run(run())
+
+
+def test_prepare_adds_cell_flood_scores() -> None:
+    cells = _cells()
+    prepared = _prepare(cells, flood=_flood(cells))
+    assert {"HAND", "DIST_RIVER", "GSW_OCC_500M"} <= set(prepared.quantiles)
+    by_cell = {r[1]: r for r in prepared.rows}
+    north, south = by_cell[cells.cell_id[0]], by_cell[cells.cell_id[3]]
+    assert south[8] > north[8]  # near the river and low: higher flood score
+    flood = json.loads(south[9])["flood"]
+    assert flood["missing"] == ["INUND_FREQ"]  # no Sentinel-1 yet
+    assert set(flood["percentiles"]) == {"HAND", "DIST_RIVER", "GSW_OCC_500M", "RX5DAY"}
+    assert json.loads(south[10])["flood_missing"] == ["INUND_FREQ"]
+    assert prepared.qa["flood_score"]["cells"] == 5
+    publish.check(prepared, set(cells.cell_id), **_RUN)
+
+
+def test_prepare_without_flood_leaves_the_score_empty() -> None:
+    prepared = _prepare(_cells())
+    assert all(r[8] is None for r in prepared.rows)
+    assert "flood_score" not in prepared.qa

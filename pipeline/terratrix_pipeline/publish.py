@@ -32,11 +32,22 @@ import xarray as xr
 import yaml
 
 from terratrix_pipeline import qa
+from terratrix_pipeline.compute.flood_cells import FLOOD_INDICATORS, CellFlood
 from terratrix_pipeline.ingest.boundaries import SOURCE as BOUNDARY_SOURCE
 from terratrix_pipeline.ingest.boundaries import Boundaries
 from terratrix_pipeline.qa import QAError
-from terratrix_scoring import Crop, Hazard, ModelConfig, PlantingBucket, band_for, subscore
+from terratrix_scoring import (
+    Crop,
+    FloodPoint,
+    Hazard,
+    ModelConfig,
+    PlantingBucket,
+    band_for,
+    score_flood,
+    subscore,
+)
 from terratrix_scoring.config import packaged_text
+from terratrix_scoring.flood import indicator_values
 from terratrix_scoring.normalize import percentiles_from_quantiles, quantiles_of
 from terratrix_scoring.subscore import IndicatorInput
 
@@ -76,6 +87,7 @@ def prepare(
     crop: Crop,
     bucket: PlantingBucket,
     window: int,
+    flood: CellFlood | None = None,
 ) -> Prepared:
     pixels = cells["chirps_px"].to_numpy()
     flat = {
@@ -85,6 +97,15 @@ def prepare(
 
     # 1. Quantiles over the population: each cell counts once.
     quantiles = {code: quantiles_of(flat[code][pixels]) for code in RAINFALL_INDICATORS}
+    flood_by_cell: dict[str, dict[str, float | None]] = {}
+    if flood is not None:
+        # 30 m samples, every cell equally weighted: the same distribution point scores use.
+        for code in FLOOD_INDICATORS:
+            quantiles[code] = quantiles_of(flood.samples[code])
+        flood_by_cell = {
+            str(r["cell_id"]): {code: _clean(r[code]) for code in FLOOD_INDICATORS}
+            for _, r in flood.cells.iterrows()
+        }
 
     # 2. Per used pixel: percentiles and the drought sub-score.
     used = np.unique(pixels)
@@ -124,6 +145,35 @@ def prepare(
             missing += 1
             continue
         ind, conf = pixel_json[int(px)]
+        flood_score = None
+        if cell_id in flood_by_cell:
+            vals = flood_by_cell[cell_id]
+            point = FloodPoint(
+                hand_m=vals["HAND"],
+                dist_river_m=vals["DIST_RIVER"],
+                gsw_occ_500m=vals["GSW_OCC_500M"],
+                rx5day_mm=_clean(flat["RX5DAY"][px]),
+            )
+            if any(v is not None for v in indicator_values(point).values()):
+                result = score_flood(point, quantiles, cfg)
+                flood_score = result.score
+                ind = json.dumps(
+                    {
+                        **json.loads(ind),
+                        "flood": {
+                            "values": {k: v for k, v in indicator_values(point).items()},
+                            "percentiles": {k: _clean(v) for k, v in result.percentiles.items()},
+                            "missing": sorted(result.missing),
+                        },
+                    }
+                )
+                conf = json.dumps(
+                    {
+                        **json.loads(conf),
+                        "flood_s1_seasons": 0,
+                        "flood_missing": sorted(result.missing),
+                    }
+                )
         rows.append(
             (
                 data_version,
@@ -134,7 +184,7 @@ def prepare(
                 cfg.model_version,
                 score,
                 None,
-                None,
+                flood_score,
                 ind,
                 conf,
             )
@@ -157,6 +207,15 @@ def prepare(
             for level in cfg.bands
         },
     }
+    flood_scores = np.array([r[8] for r in rows if r[8] is not None])
+    if flood_scores.size:
+        qa["flood_score"] = {
+            "cells": int(flood_scores.size),
+            "min": int(flood_scores.min()),
+            "median": float(np.median(flood_scores)),
+            "max": int(flood_scores.max()),
+        }
+        qa["flood_unscored_cells"] = len(rows) - int(flood_scores.size)
     return Prepared(quantiles=quantiles, rows=rows, qa=qa)
 
 
@@ -175,6 +234,7 @@ def check(
     results = [
         qa.coverage(cell_ids, scored),
         qa.score_range([r[6] for r in prepared.rows]),
+        qa.score_range([r[8] for r in prepared.rows if r[8] is not None]),
         qa.quantile_tables(prepared.quantiles),
         qa.drift(prepared.quantiles, previous_quantiles, method_change=method_change),
         qa.golden_reports(),

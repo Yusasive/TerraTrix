@@ -64,12 +64,22 @@ async def test_create_report_with_drought_only(
     assert drought["reasons"][0]["code"] == "DRT_FREQUENT_DROUGHT"
     assert "40% of the last 30 seasons" in drought["reasons"][0]["text"]
 
-    # No partial composite: flood and heat are pending.
-    assert data["breakdown"]["flood_risk"]["available"] is False
+    # Flood comes from the cell average; heat is pending, so there is no composite yet.
+    flood = data["breakdown"]["flood_risk"]
+    assert flood["basis"] == "cell_average"
+    assert flood["level"] in {"MODERATE", "HIGH", "EXTREME"}
+    assert flood["evidence"]["height_above_nearest_drainage_m"] == 2.5
+    assert flood["evidence"]["distance_to_major_river_km"] == 0.8
+    assert flood["evidence"]["satellite_flood_history_included"] is False
+    assert flood["reasons"][0]["code"] == "FLD_LOW_HAND"
+    assert "2.5 m" in flood["reasons"][0]["text"]
+    assert "COPERNICUS_DEM_GLO30" in data["metadata"]["data_sources"]
     assert data["breakdown"]["heat_stress"]["score"] is None
     assert data["risk_summary"]["composite_score"] is None
     assert data["recommendation"] is None
     assert data["notices"][0]["code"] == "DATA_HAZARDS_PENDING"
+    assert data["notices"][0]["text"].startswith("Heat scores")
+    assert data["notices"][1]["code"] == "FLOOD_CELL_AVERAGE"
     assert data["metadata"]["data_version"] == published
 
     # Stored copy keeps 3 decimals only.
@@ -299,3 +309,16 @@ async def test_other_organization_cannot_read_report(
     ).json()
     resp = await api.get(f"/api/v1/risk-report/{report_id}", headers=_auth(session["access_token"]))
     assert resp.status_code == 404
+
+
+async def test_flood_unavailable_when_the_version_has_none(
+    api: AsyncClient, owner: dict[str, str], published: str
+) -> None:
+    key = await _test_key(api, owner)
+    split = {"latitude": 9.0, "longitude": 7.5, "crop_type": "maize"}  # seeded without flood
+    resp = await _report(api, key, split)
+    assert resp.status_code == 201, resp.text
+    data = resp.json()["data"]
+    assert data["breakdown"]["flood_risk"]["available"] is False
+    assert data["notices"][0]["text"].startswith("Flood and heat scores")
+    assert all(n["code"] != "FLOOD_CELL_AVERAGE" for n in data["notices"])

@@ -165,7 +165,7 @@ def migrator_sql(migrated_db: None) -> MigratorSql:
 
 # --- a small published data version for report tests ---------------------------------
 
-TEST_DV = "test-api-v1"
+TEST_DV = "test-api-v2"
 KANO = (12.0, 8.52)  # inside the test country
 NORTH_EDGE = (13.95, 8.0)  # border cell outside the test country (edge at 13.9N)
 SPLIT = (9.0, 7.5)  # LGA-split cell; its centre lies in "Split East"
@@ -187,6 +187,31 @@ DROUGHT_VALUES = {
     "RAIN_TREND": -2.1,
     "RX5DAY": 95.0,
 }
+
+
+# A low-lying cell close to a river. INUND_FREQ is missing, as before Sentinel-1.
+FLOOD_INDICATORS = {
+    "values": {
+        "INUND_FREQ": None,
+        "HAND": 2.5,
+        "DIST_RIVER": 800.0,
+        "GSW_OCC_500M": 35.0,
+        "RX5DAY": 95.0,
+    },
+    "percentiles": {"HAND": 92.0, "DIST_RIVER": 90.0, "GSW_OCC_500M": 70.0, "RX5DAY": 30.0},
+    "missing": ["INUND_FREQ"],
+}
+
+
+def _flood_score() -> int:
+    from terratrix_scoring import Hazard, load_config, subscore
+    from terratrix_scoring.subscore import IndicatorInput
+
+    cfg = load_config("1.0")
+    inputs = {
+        code: IndicatorInput(percentile=p) for code, p in FLOOD_INDICATORS["percentiles"].items()
+    }
+    return subscore(Hazard.FLOOD, inputs, cfg).score
 
 
 def _drought_score() -> int:
@@ -256,12 +281,12 @@ async def _seed_reference() -> None:
                 )
             await conn.execute(
                 text(
-                    "CREATE TABLE ref.cell_scores_test_api_v1 (LIKE ref.cell_scores INCLUDING DEFAULTS INCLUDING CONSTRAINTS)"
+                    "CREATE TABLE ref.cell_scores_test_api_v2 (LIKE ref.cell_scores INCLUDING DEFAULTS INCLUDING CONSTRAINTS)"
                 )
             )
             await conn.execute(
                 text(
-                    "ALTER TABLE ref.cell_scores ATTACH PARTITION ref.cell_scores_test_api_v1 FOR VALUES IN ('test-api-v1')"
+                    "ALTER TABLE ref.cell_scores ATTACH PARTITION ref.cell_scores_test_api_v2 FOR VALUES IN ('test-api-v2')"
                 )
             )
             indicators = json.dumps(
@@ -271,18 +296,22 @@ async def _seed_reference() -> None:
                     "trend_p": {"RAIN_TREND": 0.04},
                 }
             )
+            flood_indicators = json.dumps({**json.loads(indicators), "flood": FLOOD_INDICATORS})
             for lat, lng in (KANO, NORTH_EDGE, SPLIT):
+                with_flood = (lat, lng) == KANO  # the other cells have no flood data
                 await conn.execute(
                     text(
                         "INSERT INTO ref.cell_scores (data_version, cell_id, crop_type, planting_bucket, "
-                        "hist_window, model_version, drought_score, indicators, confidence_parts) VALUES "
-                        "(:v, :c, 'maize', :b, 30, '1.0', :score, CAST(:ind AS jsonb), '{}')"
+                        "hist_window, model_version, drought_score, flood_cell_score, indicators, "
+                        "confidence_parts) VALUES "
+                        "(:v, :c, 'maize', :b, 30, '1.0', :score, :flood, CAST(:ind AS jsonb), '{}')"
                     ),
                     {
                         "v": TEST_DV,
                         "c": h3.latlng_to_cell(lat, lng, 7),
                         "score": _drought_score(),
-                        "ind": indicators,
+                        "flood": _flood_score() if with_flood else None,
+                        "ind": flood_indicators if with_flood else indicators,
                         "b": "MAIN",
                     },
                 )
