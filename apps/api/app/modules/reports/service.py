@@ -221,6 +221,8 @@ def _heat_block(
             "hot_season_frequency": v("HEAT_FREQ"),
             "heat_days_trend_per_decade": None if trend is None else round(trend * 10, 1),
             "heat_days_trend_significant": p is not None and p < cfg.trend_significance_p,
+            # ERA5-Land has no sea pixels: a coastal cell uses the nearest land pixel.
+            "from_neighbouring_pixel": "substituted_from_px" in heat,
         },
         "reasons": [
             {"code": r.code, "text": r.text} for r in select_reasons(result, variables, cfg)

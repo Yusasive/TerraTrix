@@ -66,6 +66,7 @@ RAINFALL_INDICATORS = (
 TREND_P = {"RAIN_TREND": "RAIN_TREND_P"}
 HEAT_INDICATORS = ("HEAT_DAYS", "HEAT_FREQ", "HEAT_TREND")
 HEAT_TREND_P = "HEAT_TREND_P"
+MAX_HEAT_SUBSTITUTE_DEG = 0.25  # about 28 km: coastal cells borrow the nearest land pixel
 
 
 @dataclass
@@ -78,6 +79,28 @@ class Prepared:
 def _clean(x: float | None) -> float | None:
     """JSON-safe number: NaN and missing become null."""
     return None if x is None or not math.isfinite(x) else round(float(x), 4)
+
+
+def _nearest_heat_pixels(
+    heat: xr.Dataset, cells: pd.DataFrame, valid: dict[int, Any]
+) -> dict[int, int]:
+    """For each ERA5 pixel used by a cell but without a heat value, the nearest pixel with one."""
+    lat, lon = heat["lat"].values, heat["lon"].values
+    n_lon = lon.size
+    wanted = sorted(set(int(p) for p in cells["era5_px"]) - set(valid))
+    if not wanted:
+        return {}
+    ok = np.array(sorted(valid))
+    ok_lat, ok_lon = lat[ok // n_lon], lon[ok % n_lon]
+    out: dict[int, int] = {}
+    for px in wanted:
+        d_lat = ok_lat - lat[px // n_lon]
+        d_lon = (ok_lon - lon[px % n_lon]) * np.cos(np.radians(lat[px // n_lon]))
+        dist = np.hypot(d_lat, d_lon)
+        nearest = int(np.argmin(dist))
+        if dist[nearest] <= MAX_HEAT_SUBSTITUTE_DEG:
+            out[px] = int(ok[nearest])
+    return out
 
 
 def prepare(
@@ -177,6 +200,10 @@ def prepare(
                 },
             )
 
+    heat_substitute: dict[int, int] = {}
+    if heat is not None and heat_pixel:
+        heat_substitute = _nearest_heat_pixels(heat, cells, heat_pixel)
+
     # 3. Fan out to cells.
     rows = []
     missing = 0
@@ -218,8 +245,13 @@ def prepare(
                 )
         heat_score = None
         era5_px = int(cells_era5[cell_index]) if heat is not None else None
-        if era5_px is not None and era5_px in heat_pixel:
+        if era5_px is not None and era5_px not in heat_pixel and era5_px in heat_substitute:
+            # ERA5-Land has no sea pixels: a coastal cell borrows the nearest land pixel.
+            heat_score, heat_json = heat_pixel[heat_substitute[era5_px]]
+            heat_json = {**heat_json, "substituted_from_px": era5_px}
+        elif era5_px is not None and era5_px in heat_pixel:
             heat_score, heat_json = heat_pixel[era5_px]
+        if heat_score is not None:
             ind = json.dumps({**json.loads(ind), "heat": heat_json})
         rows.append(
             (
@@ -272,6 +304,9 @@ def prepare(
             "max": int(heat_scores.max()),
         }
         qa["heat_unscored_cells"] = len(rows) - int(heat_scores.size)
+        qa["heat_cells_from_neighbouring_pixel"] = sum(
+            1 for r in rows if r[7] is not None and '"substituted_from_px"' in r[9]
+        )
     return Prepared(quantiles=quantiles, rows=rows, qa=qa)
 
 

@@ -346,3 +346,18 @@ def test_heat_trend_counts_only_when_significant() -> None:
     )
     assert result.percentiles["HEAT_TREND"] == 50.0  # neutralized: p = 0.9 is not significant
     assert south[7] == result.score  # the stored score is reproducible from the stored parts
+
+
+def test_coastal_cell_borrows_the_nearest_land_heat_pixel() -> None:
+    cells = _cells()
+    cells.loc[4, "era5_px"] = 3  # the sea pixel: no ERA5-Land value
+    prepared = _prepare(cells, heat=_heat())
+    by_cell = {r[1]: r for r in prepared.rows}
+    coastal, inland = by_cell[cells.cell_id[4]], by_cell[cells.cell_id[3]]
+    assert coastal[7] == inland[7]  # same scores as the neighbouring land pixel (px 2)
+    heat = json.loads(coastal[9])["heat"]
+    assert heat["substituted_from_px"] == 3
+    assert heat["era5_px"] == 2
+    assert "substituted_from_px" not in json.loads(inland[9])["heat"]
+    assert prepared.qa["heat_cells_from_neighbouring_pixel"] == 1
+    assert prepared.qa["heat_unscored_cells"] == 0

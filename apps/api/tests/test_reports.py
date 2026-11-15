@@ -81,6 +81,7 @@ async def test_create_report_with_drought_only(
     assert heat["evidence"]["heat_days_per_season_mean"] == 7.5
     assert heat["evidence"]["heat_days_trend_per_decade"] == 2.5
     assert heat["evidence"]["heat_days_trend_significant"] is True
+    assert heat["evidence"]["from_neighbouring_pixel"] is False
     assert heat["reasons"][0]["code"] == "HT_SENSITIVE_STAGE_HEAT"
     assert "35°C during flowering" in heat["reasons"][0]["text"]
 
