@@ -130,6 +130,7 @@ def _prepare(
     data_version: str = "test",
     flood: CellFlood | None = None,
     heat: xr.Dataset | None = None,
+    agreement: xr.Dataset | None = None,
 ) -> publish.Prepared:
     return publish.prepare(
         cells,
@@ -141,6 +142,7 @@ def _prepare(
         window=30,
         flood=flood,
         heat=heat,
+        agreement=agreement,
     )
 
 
@@ -361,3 +363,46 @@ def test_coastal_cell_borrows_the_nearest_land_heat_pixel() -> None:
     assert "substituted_from_px" not in json.loads(inland[9])["heat"]
     assert prepared.qa["heat_cells_from_neighbouring_pixel"] == 1
     assert prepared.qa["heat_unscored_cells"] == 0
+
+
+def _agreement(north: float, south: float) -> xr.Dataset:
+    """CHIRPS pixels: north (row 0) and south (row 1) correlation with ERA5; sea pixel NaN."""
+    raw = np.array([[north, north], [south, np.nan]], dtype=np.float32)
+    return xr.Dataset(
+        {
+            "SOURCE_AGREEMENT": (("lat", "lon"), np.clip(raw, 0, 1)),
+            "CORRELATION_RAW": (("lat", "lon"), raw),
+        },
+        coords={"lat": LAT, "lon": LON},
+    )
+
+
+def test_source_agreement_is_stored_for_confidence() -> None:
+    cells = _cells()
+    prepared = _prepare(cells, agreement=_agreement(0.9, -0.2))
+    by_cell = {r[1]: r for r in prepared.rows}
+    north = json.loads(by_cell[cells.cell_id[0]][10])
+    south = json.loads(by_cell[cells.cell_id[3]][10])
+    assert north["source_agreement"] == pytest.approx(0.9, abs=1e-4)
+    assert south["source_agreement"] == 0.0  # limited to 0..1
+    assert south["source_correlation"] == pytest.approx(-0.2, abs=1e-4)  # the raw value stays
+    assert prepared.qa["source_correlation"]["share_below_0.3"] == pytest.approx(0.4)
+
+
+def test_poor_agreement_warns_but_does_not_block() -> None:
+    cells = _cells()
+    prepared = _prepare(cells, agreement=_agreement(0.1, 0.1))  # every cell under 0.3
+    results = publish.check(prepared, set(cells.cell_id), **_RUN)  # must not raise
+    gate = next(r for r in results if r.name == "source_agreement")
+    assert gate.status == "failed"
+    assert not gate.blocking
+    names = [g["name"] for g in prepared.qa["gates"]]
+    assert "source_agreement" in names
+
+
+def test_no_agreement_data_means_no_gate_and_no_field() -> None:
+    cells = _cells()
+    prepared = _prepare(cells)
+    assert "source_agreement" not in json.loads(prepared.rows[0][10])
+    results = publish.check(prepared, set(cells.cell_id), **_RUN)
+    assert all(r.name != "source_agreement" for r in results)

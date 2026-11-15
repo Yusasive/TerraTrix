@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 from terratrix_pipeline import publish
-from terratrix_pipeline.compute import flood, flood_cells, flood_stack, heat, rainfall
+from terratrix_pipeline.compute import agreement, flood, flood_cells, flood_stack, heat, rainfall
 from terratrix_pipeline.ingest import boundaries, chirps, era5land, era5precip, terrain
 from terratrix_pipeline.prepare import aez
 from terratrix_pipeline.prepare import cells as cells_stage
@@ -36,6 +36,9 @@ def run_publish(args: argparse.Namespace) -> None:
     if args.flood_stack is not None:
         flood = flood_cells.cell_flood(args.flood_stack, cells["cell_id"].tolist())
     heat = xr.load_dataset(args.heat, engine="h5netcdf") if args.heat is not None else None
+    agree = (
+        xr.load_dataset(args.agreement, engine="h5netcdf") if args.agreement is not None else None
+    )
     with xr.open_dataset(args.rainfall, engine="h5netcdf") as rain:
         crop, bucket = Crop(rain.attrs["crop"]), PlantingBucket(rain.attrs["bucket"])
         window = int(rain.sizes.get("year", 30))
@@ -49,6 +52,7 @@ def run_publish(args: argparse.Namespace) -> None:
             window=window,
             flood=flood,
             heat=heat,
+            agreement=agree,
         )
         rain_attrs = dict(rain.attrs)
     previous = asyncio.run(publish.previous_quantiles(args.dsn, crop, bucket, window))
@@ -145,6 +149,24 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--years", type=_years, required=True, help="e.g. 1996-2025")
     p.add_argument("--out", type=Path, default=Path("data/raw/era5_precip"))
 
+    p = sub.add_parser(
+        "compute-agreement", help="CHIRPS vs ERA5 seasonal rainfall correlation per pixel"
+    )
+    p.add_argument("--crop", type=Crop, default=Crop.MAIZE)
+    p.add_argument("--bucket", type=PlantingBucket, default=PlantingBucket.MAIN)
+    p.add_argument("--years", type=_years, required=True, help="same window as compute-rainfall")
+    p.add_argument("--chirps", type=Path, default=Path("data/raw/chirps"))
+    p.add_argument("--era5", type=Path, default=Path("data/raw/era5_precip"))
+    p.add_argument(
+        "--rainfall",
+        type=Path,
+        required=True,
+        help="compute-rainfall output: its onsets place the seasons",
+    )
+    p.add_argument("--aez", type=Path, default=Path("data/derived/aez/aez_v1.0.nc"))
+    p.add_argument("--out", type=Path, default=Path("data/derived/indicators"))
+    p.add_argument("--calendar", default="1.0")
+
     p = sub.add_parser("build-aez", help="Agro-ecological zone map from CHIRPS rainfall")
     p.add_argument("--chirps", type=Path, default=Path("data/raw/chirps"))
     p.add_argument("--out", type=Path, default=Path("data/derived/aez"))
@@ -212,6 +234,12 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="compute-heat output (.nc); adds heat scores to the version",
     )
+    p.add_argument(
+        "--agreement",
+        type=Path,
+        default=None,
+        help="compute-agreement output (.nc); stores CHIRPS-ERA5 agreement for confidence",
+    )
     p.add_argument("--model", default="1.0")
     p.add_argument("--calendar", default="1.0")
     p.add_argument("--dsn", default=os.environ.get("TT_PUBLISH_DSN", publish.dsn_default()))
@@ -276,6 +304,18 @@ def main(argv: list[str] | None = None) -> None:
             args.out,
             area,
             args.buffer,
+        )
+    elif args.command == "compute-agreement":
+        agreement.run(
+            args.chirps,
+            args.era5,
+            args.rainfall,
+            args.aez,
+            args.out,
+            load_calendars(args.calendar),
+            args.crop,
+            args.bucket,
+            args.years,
         )
     elif args.command == "build-flood-stack":
         flood_stack.assemble(sorted(args.tiles.glob("flood_*.tif")), args.out)

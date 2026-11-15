@@ -35,7 +35,7 @@ from terratrix_pipeline import qa
 from terratrix_pipeline.compute.flood_cells import FLOOD_INDICATORS, CellFlood
 from terratrix_pipeline.ingest.boundaries import SOURCE as BOUNDARY_SOURCE
 from terratrix_pipeline.ingest.boundaries import Boundaries
-from terratrix_pipeline.qa import QAError
+from terratrix_pipeline.qa import LOW_AGREEMENT_R, QAError
 from terratrix_scoring import (
     Crop,
     FloodPoint,
@@ -74,6 +74,7 @@ class Prepared:
     quantiles: dict[str, list[float]]
     rows: list[tuple[Any, ...]]
     qa: dict[str, Any] = field(default_factory=dict)
+    correlations: Any = None  # CHIRPS-ERA5 seasonal correlation per cell, when computed
 
 
 def _clean(x: float | None) -> float | None:
@@ -114,6 +115,7 @@ def prepare(
     window: int,
     flood: CellFlood | None = None,
     heat: xr.Dataset | None = None,
+    agreement: xr.Dataset | None = None,
 ) -> Prepared:
     pixels = cells["chirps_px"].to_numpy()
     flat = {
@@ -200,6 +202,14 @@ def prepare(
                 },
             )
 
+    agreement_flat = (
+        {
+            "SOURCE_AGREEMENT": agreement["SOURCE_AGREEMENT"].values.ravel(),
+            "CORRELATION_RAW": agreement["CORRELATION_RAW"].values.ravel(),
+        }
+        if agreement is not None
+        else None
+    )
     heat_substitute: dict[int, int] = {}
     if heat is not None and heat_pixel:
         heat_substitute = _nearest_heat_pixels(heat, cells, heat_pixel)
@@ -243,6 +253,14 @@ def prepare(
                         "flood_missing": sorted(result.missing),
                     }
                 )
+        if agreement_flat is not None:
+            conf = json.dumps(
+                {
+                    **json.loads(conf),
+                    "source_agreement": _clean(agreement_flat["SOURCE_AGREEMENT"][px]),
+                    "source_correlation": _clean(agreement_flat["CORRELATION_RAW"][px]),
+                }
+            )
         heat_score = None
         era5_px = int(cells_era5[cell_index]) if heat is not None else None
         if era5_px is not None and era5_px not in heat_pixel and era5_px in heat_substitute:
@@ -295,6 +313,14 @@ def prepare(
             "max": int(flood_scores.max()),
         }
         qa["flood_unscored_cells"] = len(rows) - int(flood_scores.size)
+    correlations = None
+    if agreement_flat is not None:
+        correlations = agreement_flat["CORRELATION_RAW"][pixels]
+        finite = correlations[np.isfinite(correlations)]
+        qa["source_correlation"] = {
+            "cells_with_value": int(finite.size),
+            "share_below_0.3": float((finite < LOW_AGREEMENT_R).mean()) if finite.size else None,
+        }
     heat_scores = np.array([r[7] for r in rows if r[7] is not None])
     if heat_scores.size:
         qa["heat_score"] = {
@@ -307,7 +333,7 @@ def prepare(
         qa["heat_cells_from_neighbouring_pixel"] = sum(
             1 for r in rows if r[7] is not None and '"substituted_from_px"' in r[9]
         )
-    return Prepared(quantiles=quantiles, rows=rows, qa=qa)
+    return Prepared(quantiles=quantiles, rows=rows, qa=qa, correlations=correlations)
 
 
 def check(
@@ -331,6 +357,8 @@ def check(
         qa.drift(prepared.quantiles, previous_quantiles, method_change=method_change),
         qa.golden_reports(),
     ]
+    if prepared.correlations is not None:
+        results.append(qa.source_agreement(prepared.correlations))
     prepared.qa["gates"] = qa.report(results)
     qa.raise_for_blocking(results)
     return results
