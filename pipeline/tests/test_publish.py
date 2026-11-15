@@ -19,7 +19,8 @@ import xarray as xr
 from terratrix_pipeline import publish
 from terratrix_pipeline.compute.flood_cells import CellFlood
 from terratrix_pipeline.ingest.boundaries import Area, Boundaries
-from terratrix_scoring import Crop, PlantingBucket, load_config
+from terratrix_scoring import Crop, Hazard, PlantingBucket, load_config, subscore
+from terratrix_scoring.subscore import IndicatorInput
 
 CFG = load_config("1.0")
 LAT, LON = np.array([12.0, 7.0]), np.array([8.0, 8.05])
@@ -76,12 +77,27 @@ def _cells(n_north: int = 3, n_south: int = 2) -> pd.DataFrame:
                 "lga": "L",
                 "aez": "SUDAN_SAVANNA" if i < n_north else "HUMID_FOREST",
                 "chirps_px": 0 if i < n_north else 2,
-                "era5_px": 0,
+                "era5_px": 0 if i < n_north else 2,
                 "is_border": False,
                 "is_lga_split": False,
             }
         )
     return pd.DataFrame(rows)
+
+
+def _heat() -> xr.Dataset:
+    """2 x 2 ERA5 pixels: north hot (significant trend), south no heat days (trend not significant)."""
+    values = {
+        "HEAT_DAYS": (9.0, 0.0),
+        "HEAT_FREQ": (0.8, 0.0),
+        "HEAT_TREND": (0.3, 0.1),
+        "HEAT_TREND_P": (0.01, 0.9),
+    }
+    data = {
+        code: (("lat", "lon"), np.array([[n, n], [s, np.nan]], dtype=np.float32))
+        for code, (n, s) in values.items()
+    }
+    return xr.Dataset(data, coords={"lat": LAT, "lon": LON})
 
 
 def _flood(cells: pd.DataFrame) -> CellFlood:
@@ -110,7 +126,10 @@ def _flood(cells: pd.DataFrame) -> CellFlood:
 
 
 def _prepare(
-    cells: pd.DataFrame, data_version: str = "test", flood: CellFlood | None = None
+    cells: pd.DataFrame,
+    data_version: str = "test",
+    flood: CellFlood | None = None,
+    heat: xr.Dataset | None = None,
 ) -> publish.Prepared:
     return publish.prepare(
         cells,
@@ -121,6 +140,7 @@ def _prepare(
         bucket=PlantingBucket.MAIN,
         window=30,
         flood=flood,
+        heat=heat,
     )
 
 
@@ -293,3 +313,36 @@ def test_prepare_without_flood_leaves_the_score_empty() -> None:
     prepared = _prepare(_cells())
     assert all(r[8] is None for r in prepared.rows)
     assert "flood_score" not in prepared.qa
+
+
+def test_prepare_adds_heat_scores() -> None:
+    cells = _cells()
+    prepared = _prepare(cells, heat=_heat())
+    assert {"HEAT_DAYS", "HEAT_FREQ", "HEAT_TREND"} <= set(prepared.quantiles)
+    by_cell = {r[1]: r for r in prepared.rows}
+    north, south = by_cell[cells.cell_id[0]], by_cell[cells.cell_id[3]]
+    assert north[7] > south[7]  # hotter pixel scores higher
+    heat = json.loads(north[9])["heat"]
+    assert heat["values"]["HEAT_DAYS"] == 9.0
+    assert heat["trend_p"]["HEAT_TREND"] == 0.01
+    assert set(heat["percentiles"]) == {"HEAT_DAYS", "HEAT_FREQ", "HEAT_TREND"}
+    assert prepared.qa["heat_score"]["cells"] == 5
+    publish.check(prepared, set(cells.cell_id), **_RUN)
+
+
+def test_heat_trend_counts_only_when_significant() -> None:
+    cells = _cells()
+    prepared = _prepare(cells, heat=_heat())
+    south = {r[1]: r for r in prepared.rows}[cells.cell_id[3]]
+    pct = json.loads(south[9])["heat"]["percentiles"]
+    result = subscore(
+        Hazard.HEAT,
+        {
+            "HEAT_DAYS": IndicatorInput(pct["HEAT_DAYS"]),
+            "HEAT_FREQ": IndicatorInput(pct["HEAT_FREQ"]),
+            "HEAT_TREND": IndicatorInput(pct["HEAT_TREND"], trend_p_value=0.9),
+        },
+        CFG,
+    )
+    assert result.percentiles["HEAT_TREND"] == 50.0  # neutralized: p = 0.9 is not significant
+    assert south[7] == result.score  # the stored score is reproducible from the stored parts

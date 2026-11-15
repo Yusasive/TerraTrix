@@ -165,10 +165,11 @@ def migrator_sql(migrated_db: None) -> MigratorSql:
 
 # --- a small published data version for report tests ---------------------------------
 
-TEST_DV = "test-api-v2"
+TEST_DV = "test-api-v3"
 KANO = (12.0, 8.52)  # inside the test country
 NORTH_EDGE = (13.95, 8.0)  # border cell outside the test country (edge at 13.9N)
 SPLIT = (9.0, 7.5)  # LGA-split cell; its centre lies in "Split East"
+FLOOD_ONLY = (10.0, 8.0)  # has a flood score but no heat score
 DROUGHT_PCT = {
     "DRT_FREQ": 80.0,
     "DRY_SPELLS": 75.0,
@@ -201,6 +202,26 @@ FLOOD_INDICATORS = {
     "percentiles": {"HAND": 92.0, "DIST_RIVER": 90.0, "GSW_OCC_500M": 70.0, "RX5DAY": 30.0},
     "missing": ["INUND_FREQ"],
 }
+
+
+HEAT_INDICATORS = {
+    "values": {"HEAT_DAYS": 7.5, "HEAT_FREQ": 0.6, "HEAT_TREND": 0.25},
+    "percentiles": {"HEAT_DAYS": 88.0, "HEAT_FREQ": 80.0, "HEAT_TREND": 70.0},
+    "trend_p": {"HEAT_TREND": 0.03},
+    "era5_px": 1,
+}
+
+
+def _heat_score() -> int:
+    from terratrix_scoring import Hazard, load_config, subscore
+    from terratrix_scoring.subscore import IndicatorInput
+
+    cfg = load_config("1.0")
+    inputs = {
+        code: IndicatorInput(percentile=p, trend_p_value=0.03 if code == "HEAT_TREND" else None)
+        for code, p in HEAT_INDICATORS["percentiles"].items()
+    }
+    return subscore(Hazard.HEAT, inputs, cfg).score
 
 
 def _flood_score() -> int:
@@ -256,6 +277,7 @@ async def _seed_reference() -> None:
                 (KANO, "Kano", "Kano Municipal", "SUDAN_SAVANNA", False, False),
                 (NORTH_EDGE, "Sokoto", "Illela", "SUDAN_SAVANNA", True, False),
                 (SPLIT, "Kaduna", "Split West", "NORTHERN_GUINEA_SAVANNA", False, True),
+                (FLOOD_ONLY, "Kaduna", "Mid", "NORTHERN_GUINEA_SAVANNA", False, False),
             ]
             for (lat, lng), state, lga, aez, border, split in cells:
                 cell = h3.latlng_to_cell(lat, lng, 7)
@@ -281,12 +303,12 @@ async def _seed_reference() -> None:
                 )
             await conn.execute(
                 text(
-                    "CREATE TABLE ref.cell_scores_test_api_v2 (LIKE ref.cell_scores INCLUDING DEFAULTS INCLUDING CONSTRAINTS)"
+                    "CREATE TABLE ref.cell_scores_test_api_v3 (LIKE ref.cell_scores INCLUDING DEFAULTS INCLUDING CONSTRAINTS)"
                 )
             )
             await conn.execute(
                 text(
-                    "ALTER TABLE ref.cell_scores ATTACH PARTITION ref.cell_scores_test_api_v2 FOR VALUES IN ('test-api-v2')"
+                    "ALTER TABLE ref.cell_scores ATTACH PARTITION ref.cell_scores_test_api_v3 FOR VALUES IN ('test-api-v3')"
                 )
             )
             indicators = json.dumps(
@@ -297,21 +319,31 @@ async def _seed_reference() -> None:
                 }
             )
             flood_indicators = json.dumps({**json.loads(indicators), "flood": FLOOD_INDICATORS})
-            for lat, lng in (KANO, NORTH_EDGE, SPLIT):
-                with_flood = (lat, lng) == KANO  # the other cells have no flood data
+            full_indicators = json.dumps(
+                {**json.loads(indicators), "flood": FLOOD_INDICATORS, "heat": HEAT_INDICATORS}
+            )
+            for lat, lng in (KANO, NORTH_EDGE, SPLIT, FLOOD_ONLY):
+                with_flood = (lat, lng) in (KANO, FLOOD_ONLY)
+                with_heat = (lat, lng) == KANO  # SPLIT and the border cell have neither
                 await conn.execute(
                     text(
                         "INSERT INTO ref.cell_scores (data_version, cell_id, crop_type, planting_bucket, "
-                        "hist_window, model_version, drought_score, flood_cell_score, indicators, "
-                        "confidence_parts) VALUES "
-                        "(:v, :c, 'maize', :b, 30, '1.0', :score, :flood, CAST(:ind AS jsonb), '{}')"
+                        "hist_window, model_version, drought_score, heat_score, flood_cell_score, "
+                        "indicators, confidence_parts) VALUES "
+                        "(:v, :c, 'maize', :b, 30, '1.0', :score, :heat, :flood, "
+                        "CAST(:ind AS jsonb), '{}')"
                     ),
                     {
                         "v": TEST_DV,
                         "c": h3.latlng_to_cell(lat, lng, 7),
                         "score": _drought_score(),
+                        "heat": _heat_score() if with_heat else None,
                         "flood": _flood_score() if with_flood else None,
-                        "ind": flood_indicators if with_flood else indicators,
+                        "ind": full_indicators
+                        if with_heat
+                        else flood_indicators
+                        if with_flood
+                        else indicators,
                         "b": "MAIN",
                     },
                 )

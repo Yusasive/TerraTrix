@@ -64,6 +64,8 @@ RAINFALL_INDICATORS = (
     "RX5DAY",
 )
 TREND_P = {"RAIN_TREND": "RAIN_TREND_P"}
+HEAT_INDICATORS = ("HEAT_DAYS", "HEAT_FREQ", "HEAT_TREND")
+HEAT_TREND_P = "HEAT_TREND_P"
 
 
 @dataclass
@@ -88,6 +90,7 @@ def prepare(
     bucket: PlantingBucket,
     window: int,
     flood: CellFlood | None = None,
+    heat: xr.Dataset | None = None,
 ) -> Prepared:
     pixels = cells["chirps_px"].to_numpy()
     flat = {
@@ -136,10 +139,49 @@ def prepare(
         confidence = {"onset_found_share": _clean(flat["ONSET_FOUND_SHARE"][px])}
         pixel_json[int(px)] = (json.dumps(indicators), json.dumps(confidence))
 
+    # 2b. Heat at ERA5-Land pixels, the same way: quantiles over the cells' pixels.
+    heat_pixel: dict[int, tuple[int, dict[str, Any]]] = {}
+    if heat is not None:
+        era5 = cells["era5_px"].to_numpy()
+        hflat = {code: heat[code].values.ravel() for code in (*HEAT_INDICATORS, HEAT_TREND_P)}
+        for code in HEAT_INDICATORS:
+            quantiles[code] = quantiles_of(hflat[code][era5])
+        heat_used = np.unique(era5)
+        hpct = {
+            code: percentiles_from_quantiles(
+                hflat[code][heat_used], quantiles[code], inverted=code in cfg.inverted
+            )
+            for code in HEAT_INDICATORS
+        }
+        for i, px in enumerate(heat_used):
+            inputs = {
+                code: IndicatorInput(
+                    percentile=float(hpct[code][i]),
+                    trend_p_value=_clean(float(hflat[HEAT_TREND_P][px]))
+                    if code == "HEAT_TREND"
+                    else None,
+                )
+                for code in HEAT_INDICATORS
+                if math.isfinite(float(hpct[code][i]))
+            }
+            if not inputs:
+                continue
+            result = subscore(Hazard.HEAT, inputs, cfg)
+            heat_pixel[int(px)] = (
+                result.score,
+                {
+                    "values": {c: _clean(float(hflat[c][px])) for c in HEAT_INDICATORS},
+                    "percentiles": {c: _clean(float(hpct[c][i])) for c in HEAT_INDICATORS},
+                    "trend_p": {"HEAT_TREND": _clean(float(hflat[HEAT_TREND_P][px]))},
+                    "era5_px": int(px),
+                },
+            )
+
     # 3. Fan out to cells.
     rows = []
     missing = 0
-    for cell_id, px in zip(cells["cell_id"], pixels, strict=True):
+    cells_era5 = cells["era5_px"].to_numpy()
+    for cell_index, (cell_id, px) in enumerate(zip(cells["cell_id"], pixels, strict=True)):
         score = pixel_score.get(int(px))
         if score is None:
             missing += 1
@@ -174,6 +216,11 @@ def prepare(
                         "flood_missing": sorted(result.missing),
                     }
                 )
+        heat_score = None
+        era5_px = int(cells_era5[cell_index]) if heat is not None else None
+        if era5_px is not None and era5_px in heat_pixel:
+            heat_score, heat_json = heat_pixel[era5_px]
+            ind = json.dumps({**json.loads(ind), "heat": heat_json})
         rows.append(
             (
                 data_version,
@@ -183,7 +230,7 @@ def prepare(
                 window,
                 cfg.model_version,
                 score,
-                None,
+                heat_score,
                 flood_score,
                 ind,
                 conf,
@@ -216,6 +263,15 @@ def prepare(
             "max": int(flood_scores.max()),
         }
         qa["flood_unscored_cells"] = len(rows) - int(flood_scores.size)
+    heat_scores = np.array([r[7] for r in rows if r[7] is not None])
+    if heat_scores.size:
+        qa["heat_score"] = {
+            "cells": int(heat_scores.size),
+            "min": int(heat_scores.min()),
+            "median": float(np.median(heat_scores)),
+            "max": int(heat_scores.max()),
+        }
+        qa["heat_unscored_cells"] = len(rows) - int(heat_scores.size)
     return Prepared(quantiles=quantiles, rows=rows, qa=qa)
 
 
@@ -235,6 +291,7 @@ def check(
         qa.coverage(cell_ids, scored),
         qa.score_range([r[6] for r in prepared.rows]),
         qa.score_range([r[8] for r in prepared.rows if r[8] is not None]),
+        qa.score_range([r[7] for r in prepared.rows if r[7] is not None]),
         qa.quantile_tables(prepared.quantiles),
         qa.drift(prepared.quantiles, previous_quantiles, method_change=method_change),
         qa.golden_reports(),

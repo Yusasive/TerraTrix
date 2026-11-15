@@ -64,7 +64,7 @@ async def test_create_report_with_drought_only(
     assert drought["reasons"][0]["code"] == "DRT_FREQUENT_DROUGHT"
     assert "40% of the last 30 seasons" in drought["reasons"][0]["text"]
 
-    # Flood comes from the cell average; heat is pending, so there is no composite yet.
+    # Flood comes from the cell average; heat from the ERA5-Land pixel.
     flood = data["breakdown"]["flood_risk"]
     assert flood["basis"] == "cell_average"
     assert flood["level"] in {"MODERATE", "HIGH", "EXTREME"}
@@ -74,12 +74,31 @@ async def test_create_report_with_drought_only(
     assert flood["reasons"][0]["code"] == "FLD_LOW_HAND"
     assert "2.5 m" in flood["reasons"][0]["text"]
     assert "COPERNICUS_DEM_GLO30" in data["metadata"]["data_sources"]
-    assert data["breakdown"]["heat_stress"]["score"] is None
-    assert data["risk_summary"]["composite_score"] is None
+    heat = data["breakdown"]["heat_stress"]
+    assert heat["level"] in {"HIGH", "EXTREME"}
+    assert heat["evidence"]["sensitive_stage"] == "flowering"
+    assert heat["evidence"]["heat_limit_c"] == 35
+    assert heat["evidence"]["heat_days_per_season_mean"] == 7.5
+    assert heat["evidence"]["heat_days_trend_per_decade"] == 2.5
+    assert heat["evidence"]["heat_days_trend_significant"] is True
+    assert heat["reasons"][0]["code"] == "HT_SENSITIVE_STAGE_HEAT"
+    assert "35°C during flowering" in heat["reasons"][0]["text"]
+
+    # All three hazards: composite and dominant hazard. Confidence and the recommendation
+    # wait for the source-agreement data.
+    summary = data["risk_summary"]
+    scores = {
+        h: data["breakdown"][f"{h}_risk" if h != "heat" else "heat_stress"]["score"]
+        for h in ("flood", "drought", "heat")
+    }
+    weighted = 0.35 * scores["flood"] + 0.40 * scores["drought"] + 0.25 * scores["heat"]
+    expected = round(max(weighted, 0.85 * max(scores.values())) + 1e-9)
+    assert summary["composite_score"] == expected
+    assert summary["risk_level"] in {"MODERATE", "HIGH", "EXTREME"}
+    assert summary["dominant_hazard"] == max(scores, key=lambda h: scores[h])
+    assert summary["confidence"] is None
     assert data["recommendation"] is None
-    assert data["notices"][0]["code"] == "DATA_HAZARDS_PENDING"
-    assert data["notices"][0]["text"].startswith("Heat scores")
-    assert data["notices"][1]["code"] == "FLOOD_CELL_AVERAGE"
+    assert data["notices"][0]["code"] == "CONFIDENCE_PENDING"
     assert data["metadata"]["data_version"] == published
 
     # Stored copy keeps 3 decimals only.
@@ -322,3 +341,32 @@ async def test_flood_unavailable_when_the_version_has_none(
     assert data["breakdown"]["flood_risk"]["available"] is False
     assert data["notices"][0]["text"].startswith("Flood and heat scores")
     assert all(n["code"] != "FLOOD_CELL_AVERAGE" for n in data["notices"])
+
+
+async def test_no_composite_until_all_three_hazards_are_present(
+    api: AsyncClient, owner: dict[str, str], published: str
+) -> None:
+    key = await _test_key(api, owner)
+    flood_only = {"latitude": 10.0, "longitude": 8.0, "crop_type": "maize"}
+    data = (await _report(api, key, flood_only)).json()["data"]
+    assert data["breakdown"]["flood_risk"]["score"] is not None
+    assert data["breakdown"]["heat_stress"]["available"] is False
+    assert data["risk_summary"]["composite_score"] is None
+    assert data["risk_summary"]["dominant_hazard"] is None
+    assert data["notices"][0]["code"] == "DATA_HAZARDS_PENDING"
+    assert data["notices"][0]["text"].startswith("Heat score is not yet available")
+    none = (
+        await _report(api, key, {"latitude": 9.0, "longitude": 7.5, "crop_type": "maize"})
+    ).json()
+    assert none["data"]["notices"][0]["text"].startswith("Flood and heat scores are")
+
+
+async def test_list_shows_the_stored_composite_and_level(
+    api: AsyncClient, owner: dict[str, str], published: str
+) -> None:
+    key = await _test_key(api, owner)
+    created = (await _report(api, key)).json()["data"]["risk_summary"]
+    items = (await api.get("/api/v1/risk-reports", headers=_auth(key))).json()["data"]
+    assert items[0]["composite_score"] == created["composite_score"]
+    assert items[0]["risk_level"] == created["risk_level"]
+    assert items[0]["composite_score"] is not None

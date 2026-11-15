@@ -35,6 +35,7 @@ def run_publish(args: argparse.Namespace) -> None:
     flood = None
     if args.flood_stack is not None:
         flood = flood_cells.cell_flood(args.flood_stack, cells["cell_id"].tolist())
+    heat = xr.load_dataset(args.heat, engine="h5netcdf") if args.heat is not None else None
     with xr.open_dataset(args.rainfall, engine="h5netcdf") as rain:
         crop, bucket = Crop(rain.attrs["crop"]), PlantingBucket(rain.attrs["bucket"])
         window = int(rain.sizes.get("year", 30))
@@ -47,6 +48,7 @@ def run_publish(args: argparse.Namespace) -> None:
             bucket=bucket,
             window=window,
             flood=flood,
+            heat=heat,
         )
         rain_attrs = dict(rain.attrs)
     previous = asyncio.run(publish.previous_quantiles(args.dsn, crop, bucket, window))
@@ -61,7 +63,11 @@ def run_publish(args: argparse.Namespace) -> None:
     )
     prepared.qa["reference"] = publish.reference_check(prepared, cells, args.reference, cfg)
     lineage = {
-        "hazards": ["drought", *(["flood"] if flood is not None else [])],
+        "hazards": [
+            "drought",
+            *(["flood"] if flood is not None else []),
+            *(["heat"] if heat is not None else []),
+        ],
         **(
             {"flood": {"stack": args.flood_stack.name, "indicators_missing": ["INUND_FREQ"]}}
             if flood is not None
@@ -192,6 +198,12 @@ def main(argv: list[str] | None = None) -> None:
         type=Path,
         default=None,
         help="flood stack COG (build-flood-stack); adds cell flood scores to the version",
+    )
+    p.add_argument(
+        "--heat",
+        type=Path,
+        default=None,
+        help="compute-heat output (.nc); adds heat scores to the version",
     )
     p.add_argument("--model", default="1.0")
     p.add_argument("--calendar", default="1.0")

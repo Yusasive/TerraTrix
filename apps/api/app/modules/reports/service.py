@@ -1,9 +1,10 @@
 """Risk reports: create, retrieve, list (TRD §20.2 to §20.3, ARCHITECTURE §9.2).
 
 The scores come from the active data version (ref.system_config). A hazard missing
-from that version (flood and heat until their pipelines land) is reported as not
-available; the composite score, confidence and recommendation are only produced
-once all three hazards are present, so no partial composite is ever shown.
+from that version is reported as not available. The composite score and dominant
+hazard are only produced once all three hazards are present, so no partial composite
+is ever shown. Confidence and the recommendation also wait for the CHIRPS to ERA5-Land
+rainfall source-agreement data (methodology §10), which is not published yet.
 """
 
 from __future__ import annotations
@@ -40,13 +41,14 @@ from terratrix_scoring import (
     SeasonOutOfRangeError,
     Zone,
     band_for,
+    composite,
     resolve_bucket,
     season_window,
     select_reasons,
     subscore,
 )
 from terratrix_scoring.reasons import render
-from terratrix_scoring.subscore import IndicatorInput
+from terratrix_scoring.subscore import HazardResult, IndicatorInput
 
 log = structlog.get_logger(__name__)
 
@@ -71,7 +73,9 @@ def next_main_start(cal: Calendars, crop: Crop, zone: Zone, today: date) -> date
     return season_window(cal, crop, zone, PlantingBucket.MAIN, today.year + 1).start
 
 
-def _drought_block(row: Any, crop: Crop, window: int, cfg: ModelConfig) -> dict[str, Any]:
+def _drought_block(
+    row: Any, crop: Crop, window: int, cfg: ModelConfig
+) -> tuple[dict[str, Any], HazardResult]:
     ind = json.loads(row.indicators) if isinstance(row.indicators, str) else row.indicators
     values, pct, trend_p = ind["values"], ind["percentiles"], ind.get("trend_p", {})
     inputs = {
@@ -97,7 +101,7 @@ def _drought_block(row: Any, crop: Crop, window: int, cfg: ModelConfig) -> dict[
     }
     trend = v("RAIN_TREND")
     p = trend_p.get("RAIN_TREND")
-    return {
+    block = {
         "score": row.drought_score,
         "level": band_for(row.drought_score, cfg.bands).value,
         "resolution_km": 5.5,
@@ -122,12 +126,13 @@ def _drought_block(row: Any, crop: Crop, window: int, cfg: ModelConfig) -> dict[
             {"code": r.code, "text": r.text} for r in select_reasons(result, variables, cfg)
         ],
     }
+    return block, result
 
 
 CELL_RESOLUTION_M = 2400  # an H3 res-7 hexagon is about 2.4 km across
 
 
-def _flood_block(row: Any, cfg: ModelConfig) -> dict[str, Any]:
+def _flood_block(row: Any, cfg: ModelConfig) -> tuple[dict[str, Any], HazardResult]:
     """Flood from the cell's average 30 m layers (the fallback of ARCHITECTURE §8.6).
 
     Stated as such in the response: it describes the surrounding area, not the plot, and
@@ -152,7 +157,7 @@ def _flood_block(row: Any, cfg: ModelConfig) -> dict[str, Any]:
         "GSW_OCC_500M": {},
         "RX5DAY": {},
     }
-    return {
+    block = {
         "score": row.flood_cell_score,
         "level": band_for(row.flood_cell_score, cfg.bands).value,
         "resolution_m": CELL_RESOLUTION_M,
@@ -168,6 +173,60 @@ def _flood_block(row: Any, cfg: ModelConfig) -> dict[str, Any]:
             {"code": r.code, "text": r.text} for r in select_reasons(result, variables, cfg)
         ],
     }
+    return block, result
+
+
+HEAT_RESOLUTION_KM = 9
+
+
+def _heat_block(
+    row: Any, crop: Crop, window: int, cfg: ModelConfig, calendars: Calendars
+) -> tuple[dict[str, Any], HazardResult]:
+    """Heat during the crop's sensitive stage, from the ERA5-Land pixel (0.1 degrees)."""
+    ind = json.loads(row.indicators) if isinstance(row.indicators, str) else row.indicators
+    heat = ind["heat"]
+    values, pct, trend_p = heat["values"], heat["percentiles"], heat.get("trend_p", {})
+    inputs = {
+        code: IndicatorInput(percentile=pct[code], trend_p_value=trend_p.get(code))
+        for code in cfg.subscores[Hazard.HEAT]
+        if pct.get(code) is not None
+    }
+    result = subscore(Hazard.HEAT, inputs, cfg)
+    if result.score != row.heat_score:  # the stored score must be reproducible
+        log.error("heat_score_mismatch", stored=row.heat_score, recomputed=result.score)
+
+    def v(code: str) -> float | None:
+        x = values.get(code)
+        return None if x is None else float(x)
+
+    cal = calendars.crops[crop]
+    stage, limit = cal.sensitive_stage.name, cal.heat_threshold_c
+    variables: dict[str, dict[str, object]] = {
+        "HEAT_DAYS": {"n": round(v("HEAT_DAYS") or 0, 1), "t": f"{limit:g}", "stage": stage},
+        "HEAT_FREQ": {"p": round((v("HEAT_FREQ") or 0) * 100), "stage": stage},
+        "HEAT_TREND": {"years": window, "stage": stage},
+    }
+    p = trend_p.get("HEAT_TREND")
+    trend = v("HEAT_TREND")
+    block = {
+        "score": row.heat_score,
+        "level": band_for(row.heat_score, cfg.bands).value,
+        "resolution_km": HEAT_RESOLUTION_KM,
+        "evidence": {
+            "heat_limit_c": limit,
+            "sensitive_stage": stage,
+            "heat_days_per_season_mean": None
+            if v("HEAT_DAYS") is None
+            else round(v("HEAT_DAYS") or 0, 1),
+            "hot_season_frequency": v("HEAT_FREQ"),
+            "heat_days_trend_per_decade": None if trend is None else round(trend * 10, 1),
+            "heat_days_trend_significant": p is not None and p < cfg.trend_significance_p,
+        },
+        "reasons": [
+            {"code": r.code, "text": r.text} for r in select_reasons(result, variables, cfg)
+        ],
+    }
+    return block, result
 
 
 def _unavailable(resolution: dict[str, float]) -> dict[str, Any]:
@@ -384,14 +443,53 @@ class ReportService:
 
             gcal = self.calendars.calendar_for(crop, zone)
             has_flood = scores.flood_cell_score is not None
-            notices = [
-                {
-                    "code": "DATA_HAZARDS_PENDING",
-                    "text": ("Heat" if has_flood else "Flood and heat")
-                    + " scores are not yet available, so no composite score or "
-                    "recommendation is given.",
-                }
-            ]
+            has_heat = scores.heat_score is not None
+            drought_block, drought_result = _drought_block(
+                scores, crop, body.historical_years, self.cfg
+            )
+            flood_block, flood_result = (
+                _flood_block(scores, self.cfg) if has_flood else (None, None)
+            )
+            heat_block, heat_result = (
+                _heat_block(scores, crop, body.historical_years, self.cfg, self.calendars)
+                if has_heat
+                else (None, None)
+            )
+            summary: dict[str, Any] = {
+                "composite_score": None,
+                "risk_level": None,
+                "dominant_hazard": None,
+                "confidence": None,
+            }
+            notices: list[dict[str, str]] = []
+            if flood_result is not None and heat_result is not None:
+                comp = composite(flood_result, drought_result, heat_result, crop, self.cfg)
+                summary.update(
+                    composite_score=comp.score,
+                    risk_level=comp.level.value,
+                    dominant_hazard=comp.dominant_hazard.value,
+                )
+                notices.append(
+                    {
+                        "code": "CONFIDENCE_PENDING",
+                        "text": "Confidence and the recommendation are not yet available: "
+                        "they need the rainfall source-agreement check, which has not been published.",
+                    }
+                )
+            else:
+                missing = [
+                    name
+                    for name, present in (("flood", has_flood), ("heat", has_heat))
+                    if not present
+                ]
+                notices.append(
+                    {
+                        "code": "DATA_HAZARDS_PENDING",
+                        "text": " and ".join(missing).capitalize()
+                        + (" scores are" if len(missing) > 1 else " score is")
+                        + " not yet available, so no composite score or recommendation is given.",
+                    }
+                )
             if has_flood:
                 notices.append(
                     {
@@ -434,18 +532,11 @@ class ReportService:
                         "end": window.stage_end.isoformat(),
                     },
                 },
-                "risk_summary": {
-                    "composite_score": None,
-                    "risk_level": None,
-                    "dominant_hazard": None,
-                    "confidence": None,
-                },
+                "risk_summary": summary,
                 "breakdown": {
-                    "flood_risk": _flood_block(scores, self.cfg)
-                    if has_flood
-                    else _unavailable({"resolution_m": 30}),
-                    "drought_risk": _drought_block(scores, crop, body.historical_years, self.cfg),
-                    "heat_stress": _unavailable({"resolution_km": 9}),
+                    "flood_risk": flood_block or _unavailable({"resolution_m": 30}),
+                    "drought_risk": drought_block,
+                    "heat_stress": heat_block or _unavailable({"resolution_km": 9}),
                 },
                 "seasonal_outlook": None,
                 "recommendation": None,
@@ -539,9 +630,9 @@ class ReportService:
                     "INSERT INTO reports.risk_reports (id, org_id, livemode, created_by_key, created_by_user, "
                     "client_reference, cell_id, state, lga, crop_type, season_start, planting_bucket, "
                     "agri_year, hist_window, model_version, data_version, is_repeat_cell, "
-                    "idempotency_key, request_hash, payload) VALUES (:id, :o, :live, :key, :user, :ref, "
+                    "composite_score, risk_level, idempotency_key, request_hash, payload) VALUES (:id, :o, :live, :key, :user, :ref, "
                     ":cell, :state, :lga, :crop, :season, :bucket, :year, :window, :mv, :dv, :repeat, "
-                    ":idem, :hash, CAST(:payload AS jsonb))"
+                    ":comp, :level, :idem, :hash, CAST(:payload AS jsonb))"
                 ),
                 {
                     "id": report_id,
@@ -561,6 +652,8 @@ class ReportService:
                     "mv": versions.active_model_version,
                     "dv": versions.active_data_version,
                     "repeat": repeat,
+                    "comp": data["risk_summary"]["composite_score"],
+                    "level": data["risk_summary"]["risk_level"],
                     "idem": idempotency_key,
                     "hash": digest,
                     "payload": json.dumps(data),
