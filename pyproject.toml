@@ -48,7 +48,7 @@ plugins = ["pydantic.mypy"]
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]
-module = ["rasterio.*", "cdsapi.*", "h3.*", "shapely.*", "pandas.*", "asyncpg.*"]  # ship without type hints
+module = ["rasterio.*", "boto3.*", "botocore.*", "cdsapi.*", "h3.*", "shapely.*", "pandas.*", "asyncpg.*"]  # ship without type hints
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

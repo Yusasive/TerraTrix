@@ -16,12 +16,12 @@ from app.core.sentry import init_sentry
 from app.modules.access.limits import QuotaCounter, TokenBucket
 from app.modules.access.router import router as access_router
 from app.modules.access.service import AccessService
-from app.modules.identity.email import ConsoleEmailSender, EmailSender
+from app.modules.identity.email import ConsoleEmailSender, EmailSender, ses_sender
 from app.modules.identity.ratelimit import AttemptLimiter
 from app.modules.identity.router import router as identity_router
 from app.modules.identity.service import IdentityService
 from app.modules.identity.tokens import JwtKeys
-from app.modules.privacy.crypto import CoordinateCipher, LocalKeyProvider
+from app.modules.privacy.crypto import CoordinateCipher, LocalKeyProvider, kms_provider
 from app.modules.reference.router import router as reference_router
 from app.modules.reports.flood_stack import FloodStackReader
 from app.modules.reports.router import router as reports_router
@@ -31,15 +31,18 @@ from terratrix_scoring import load_calendars, load_config
 
 def default_email_sender(settings: Settings) -> EmailSender:
     if settings.is_deployed:
-        # Amazon SES arrives with the deployment work; refuse to run without a sender.
-        raise RuntimeError("no email sender configured for a deployed environment")
+        if not settings.email_from:
+            raise RuntimeError("no email sender configured for a deployed environment")
+        return ses_sender(settings.email_from, configuration_set=settings.ses_configuration_set)
     return ConsoleEmailSender()
 
 
 def default_cipher(settings: Settings) -> CoordinateCipher:
     if settings.is_deployed:
-        # KMS arrives with the AWS stack; never protect real coordinates with a static key.
-        raise RuntimeError("coordinate encryption needs KMS in a deployed environment")
+        # Never protect real coordinates with a static key.
+        if not settings.coords_kms_key_id:
+            raise RuntimeError("coordinate encryption needs KMS in a deployed environment")
+        return CoordinateCipher(kms_provider(settings.coords_kms_key_id))
     return CoordinateCipher(
         LocalKeyProvider(bytes.fromhex(settings.coords_master_key.get_secret_value()))
     )

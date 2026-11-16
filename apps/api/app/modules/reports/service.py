@@ -9,6 +9,7 @@ rainfall source-agreement data (methodology §10), which is not published yet.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -821,7 +822,10 @@ class ReportService:
         digest: bytes,
         repeat: bool,
     ) -> None:
-        sealed = self.cipher.seal(principal.org_id, report_id, body.latitude, body.longitude)
+        # Off the event loop: with KMS this is a network call.
+        sealed = await asyncio.to_thread(
+            self.cipher.seal, principal.org_id, report_id, body.latitude, body.longitude
+        )
         retention = (
             await session.execute(
                 text("SELECT coord_retention_days FROM tenant.organizations WHERE id = :o"),

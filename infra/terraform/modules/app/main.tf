@@ -52,6 +52,11 @@ resource "aws_cloudwatch_log_group" "api" {
   kms_key_id        = null
 }
 
+resource "aws_cloudwatch_log_group" "migrate" {
+  name              = "/${var.name}/migrate"
+  retention_in_days = var.log_retention_days
+}
+
 resource "aws_cloudwatch_log_group" "dashboard" {
   name              = "/${var.name}/dashboard"
   retention_in_days = var.log_retention_days
@@ -91,7 +96,7 @@ resource "aws_iam_role_policy_attachment" "execution_managed" {
 data "aws_iam_policy_document" "execution_secrets" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [var.database_url_secret_arn, var.jwt_secret_arn]
+    resources = [var.database_url_secret_arn, var.jwt_secret_arn, var.migrator_database_url_secret_arn]
   }
   statement {
     actions   = ["kms:Decrypt"]
@@ -125,7 +130,7 @@ data "aws_iam_policy_document" "api_task" {
   }
   statement {
     sid       = "CoordinateKeys"
-    actions   = ["kms:GenerateDataKey", "kms:Decrypt", "kms:DescribeKey"]
+    actions   = ["kms:Encrypt", "kms:Decrypt"]
     resources = [var.coordinates_key_arn]
   }
   statement {
@@ -149,6 +154,28 @@ resource "aws_iam_role_policy" "api_task" {
 resource "aws_iam_role" "dashboard_task" {
   name               = "${var.name}-dashboard-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
+}
+
+# --- Outgoing email (SES) ----------------------------------------------------------------------
+# The domain still has to be verified in DNS (the DKIM records in the outputs), and a new SES
+# account starts in the sandbox: request production access before sending to real users.
+
+resource "aws_sesv2_email_identity" "domain" {
+  email_identity = var.email_domain
+}
+
+data "aws_iam_policy_document" "api_mail" {
+  statement {
+    sid       = "SendFromTheVerifiedDomain"
+    actions   = ["ses:SendEmail"]
+    resources = [aws_sesv2_email_identity.domain.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "api_mail" {
+  name   = "send-mail"
+  role   = aws_iam_role.api_task.id
+  policy = data.aws_iam_policy_document.api_mail.json
 }
 
 # --- Load balancer and WAF -----------------------------------------------------------------------
@@ -357,10 +384,14 @@ resource "aws_ecs_task_definition" "api" {
       { name = "TT_ENV", value = var.environment },
       { name = "TT_SERVICE_NAME", value = "risk-api" },
       { name = "TT_APP_BASE_URL", value = var.app_base_url },
+      { name = "TT_COORDS_KMS_KEY_ID", value = var.coordinates_key_arn },
+      { name = "TT_EMAIL_FROM", value = "no-reply@${var.email_domain}" },
       { name = "TT_REDIS_URL", value = "rediss://${var.redis_endpoint}:6379/0" },
       { name = "TT_LIVE_API_HOSTS", value = jsonencode(var.live_api_hosts) },
       { name = "TT_SANDBOX_API_HOSTS", value = jsonencode(var.sandbox_api_hosts) },
       { name = "TT_FLOOD_STACK_PATH", value = "/vsis3/${var.cog_bucket}/flood_stack_30m.tif" },
+      # boto3 reads AWS_DEFAULT_REGION, GDAL's /vsis3/ reads AWS_REGION.
+      { name = "AWS_DEFAULT_REGION", value = var.region },
       { name = "AWS_REGION", value = var.region },
       # GDAL reads the flood stack from S3 with the task role's credentials. Without these it
       # lists the bucket on open and probes every extension, which costs requests and latency.
@@ -445,7 +476,7 @@ resource "aws_ecs_task_definition" "dashboard" {
     portMappings = [{ containerPort = local.dashboard_container_port, protocol = "tcp" }]
     environment = [
       { name = "NODE_ENV", value = "production" },
-      { name = "TT_API_BASE_URL", value = "https://${var.api_hostnames[0]}" },
+      { name = "TT_API_URL", value = "https://${var.api_hostnames[0]}" },
     ]
     logConfiguration = {
       logDriver = "awslogs"
@@ -484,4 +515,48 @@ resource "aws_ecs_service" "dashboard" {
     ignore_changes = [desired_count]
   }
   depends_on = [aws_lb_listener_rule.dashboard]
+}
+
+# --- migrations ------------------------------------------------------------------------------------
+# A one-off task, run by the deploy before the services are updated:
+#   aws ecs run-task --task-definition <family> ... (see .github/workflows/deploy-staging.yml)
+# It uses the schema-owner URL, which no service ever sees.
+
+resource "aws_ecs_task_definition" "migrate" {
+  family                   = "${var.name}-migrate"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = 256
+  memory                   = 512
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.migrate_task.arn
+
+  runtime_platform {
+    cpu_architecture        = "ARM64"
+    operating_system_family = "LINUX"
+  }
+
+  container_definitions = jsonencode([{
+    name      = "migrate"
+    image     = "${aws_ecr_repository.api.repository_url}:${var.api_image_tag}"
+    essential = true
+    command   = ["alembic", "upgrade", "head"]
+    secrets = [
+      { name = "TT_MIGRATOR_DATABASE_URL", valueFrom = var.migrator_database_url_secret_arn },
+    ]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.migrate.name
+        awslogs-region        = var.region
+        awslogs-stream-prefix = "migrate"
+      }
+    }
+  }])
+}
+
+# No permissions of its own: it talks to the database with the URL it is given.
+resource "aws_iam_role" "migrate_task" {
+  name               = "${var.name}-migrate-task"
+  assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
 }

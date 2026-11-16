@@ -113,3 +113,64 @@ jobs:
         run: pnpm dashboard:build
       - name: Audit dependencies
         run: pnpm audit --audit-level high
+
+  images:
+    name: Container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The API image runs for real against Postgres and Redis, the way ECS will run it.
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: terratrix
+          POSTGRES_PASSWORD: terratrix
+          POSTGRES_DB: terratrix
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U terratrix -d terratrix"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      PGPASSWORD: terratrix
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the API image
+        run: docker build -f apps/api/Dockerfile -t terratrix/risk-api:ci .
+      - name: Build the dashboard image
+        run: docker build -f apps/dashboard/Dockerfile -t terratrix/dashboard:ci .
+      - name: Create roles and extensions (same script as docker compose)
+        run: psql -h localhost -U terratrix -d terratrix -v ON_ERROR_STOP=1 -f infra/local/postgres-init.sql
+      - name: Run the migrations from the image
+        run: |
+          docker run --rm --network host \
+            -e TT_MIGRATOR_DATABASE_URL=postgresql+asyncpg://terratrix:terratrix@localhost:5432/terratrix \
+            terratrix/risk-api:ci alembic upgrade head
+      - name: Boot the API image as a deployed environment and smoke-test it
+        run: |
+          # TT_ENV=staging switches on the deployed-environment guards (a signing key, KMS,
+          # a mail sender), so a missing system library or setting fails here, not in ECS.
+          docker run -d --name api --network host \
+            -e TT_ENV=staging \
+            -e TT_DATABASE_URL=postgresql+asyncpg://tt_app:tt_app@localhost:5432/terratrix \
+            -e TT_REDIS_URL=redis://localhost:6379/0 \
+            -e "TT_JWT_PRIVATE_KEY=$(openssl genrsa 2048 2>/dev/null)" \
+            -e TT_COORDS_KMS_KEY_ID=arn:aws:kms:af-south-1:111122223333:key/11111111-2222-3333-4444-555555555555 \
+            -e TT_EMAIL_FROM=no-reply@ci.invalid \
+            -e AWS_DEFAULT_REGION=af-south-1 \
+            terratrix/risk-api:ci
+          python3 scripts/smoke.py http://localhost:8000 --wait 90 || { docker logs api; exit 1; }
+      - name: Boot the dashboard image
+        run: |
+          docker run -d --name dashboard --network host -e TT_API_URL=http://localhost:8000 terratrix/dashboard:ci
+          for i in $(seq 1 30); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/login)" = "200" ] && exit 0
+            sleep 1
+          done
+          docker logs dashboard
+          exit 1
+

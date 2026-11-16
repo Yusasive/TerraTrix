@@ -1,0 +1,123 @@
+# Build the images for ARM64 (the Fargate platform), push them to ECR, run the migrations
+# as a one-off task, update the services and smoke-test staging.
+#
+# Inert until the repository variable AWS_ROLE_ARN is set (the `github_deploy_role_arn`
+# output of infra/terraform/envs/staging). Runs only after CI has passed on main.
+name: Deploy staging
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC to AWS: no stored keys
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false # never interrupt a deploy half-way
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'af-south-1' }}
+  CLUSTER: ${{ vars.ECS_CLUSTER || 'tt-staging' }}
+  NAME: ${{ vars.STACK_NAME || 'tt-staging' }}
+
+jobs:
+  deploy:
+    name: Build, migrate, deploy
+    if: >-
+      vars.AWS_ROLE_ARN != '' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    # ARM64 runner: images are built natively for Fargate's Graviton tasks.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        run: |
+          registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.${AWS_REGION}.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          echo "registry=$registry" >> "$GITHUB_OUTPUT"
+
+      # Tags are the commit SHA: the repositories are immutable, so a tag always means one build.
+      - name: Build and push the images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          docker build -f apps/api/Dockerfile -t "$REGISTRY/$NAME/risk-api:$TAG" .
+          docker build -f apps/dashboard/Dockerfile -t "$REGISTRY/$NAME/dashboard:$TAG" .
+          docker push "$REGISTRY/$NAME/risk-api:$TAG"
+          docker push "$REGISTRY/$NAME/dashboard:$TAG"
+
+      - name: Register task definitions with the new images
+        id: taskdefs
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          register() { # family container image
+            aws ecs describe-task-definition --task-definition "$1" --query taskDefinition \
+              | jq --arg c "$2" --arg i "$3" '
+                  .containerDefinitions |= map(if .name == $c then .image = $i else . end)
+                  | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                        .compatibilities, .registeredAt, .registeredBy)' > /tmp/taskdef.json
+            aws ecs register-task-definition --cli-input-json file:///tmp/taskdef.json \
+              --query taskDefinition.taskDefinitionArn --output text
+          }
+          echo "migrate=$(register "$NAME-migrate" migrate "$REGISTRY/$NAME/risk-api:$TAG")" >> "$GITHUB_OUTPUT"
+          echo "api=$(register "$NAME-risk-api" risk-api "$REGISTRY/$NAME/risk-api:$TAG")" >> "$GITHUB_OUTPUT"
+          echo "dashboard=$(register "$NAME-dashboard" dashboard "$REGISTRY/$NAME/dashboard:$TAG")" >> "$GITHUB_OUTPUT"
+
+      # Migrations go first and must succeed: a failed migration stops the deploy with the
+      # old version still serving.
+      - name: Run the database migrations
+        env:
+          SUBNETS: ${{ vars.APP_SUBNET_IDS }}
+          SECURITY_GROUP: ${{ vars.APP_SECURITY_GROUP_ID }}
+        run: |
+          task_arn="$(aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
+            --task-definition "${{ steps.taskdefs.outputs.migrate }}" \
+            --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SECURITY_GROUP],assignPublicIp=DISABLED}" \
+            --query 'tasks[0].taskArn' --output text)"
+          echo "migration task: $task_arn"
+          aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$task_arn"
+          code="$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$task_arn" \
+            --query 'tasks[0].containers[0].exitCode' --output text)"
+          if [ "$code" != "0" ]; then
+            echo "::error::migration task exited with $code"
+            stream="migrate/migrate/${task_arn##*/}"
+            aws logs get-log-events --log-group-name "/$NAME/migrate" --log-stream-name "$stream" \
+              --query 'events[].message' --output text || true
+            exit 1
+          fi
+
+      - name: Update the services
+        run: |
+          aws ecs update-service --cluster "$CLUSTER" --service risk-api \
+            --task-definition "${{ steps.taskdefs.outputs.api }}" >/dev/null
+          aws ecs update-service --cluster "$CLUSTER" --service dashboard \
+            --task-definition "${{ steps.taskdefs.outputs.dashboard }}" >/dev/null
+          # The circuit breaker rolls a failing deployment back; this wait then fails the job.
+          aws ecs wait services-stable --cluster "$CLUSTER" --services risk-api dashboard
+
+      - name: Smoke-test staging
+        if: vars.STAGING_API_URL != ''
+        env:
+          STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
+        run: |
+          python3 scripts/smoke.py "${{ vars.STAGING_API_URL }}" --wait 120 \
+            ${STAGING_SMOKE_API_KEY:+--api-key "$STAGING_SMOKE_API_KEY"}

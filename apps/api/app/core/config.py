@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     # Dashboard origin, used in links sent by email (verification, password reset).
     app_base_url: str = "http://localhost:3000"
 
+    # Outgoing email through Amazon SES (required when deployed): a verified sender identity.
+    email_from: str | None = None
+    ses_configuration_set: str | None = None
+
     # Identity (ARCHITECTURE §12). The RS256 signing key is a secret: injected from
     # Secrets Manager when deployed; generated per process in local and test runs.
     jwt_private_key: SecretStr | None = None
@@ -72,6 +76,8 @@ class Settings(BaseSettings):
     # (local runs) skip the check; deployed environments set both.
     # Local master key for coordinate encryption (hex, 32 bytes). Development and tests
     # only: deployed environments use KMS and refuse to start with this set.
+    # KMS key (ARN) that wraps the data keys of exact coordinates. Required when deployed.
+    coords_kms_key_id: str | None = None
     coords_master_key: SecretStr = SecretStr("00" * 32)
     live_api_hosts: list[str] = []
     sandbox_api_hosts: list[str] = []

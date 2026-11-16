@@ -1,0 +1,23 @@
+# Build context is the repository root; keep it small and keep secrets and data out.
+.git
+.github
+.venv
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.hypothesis
+.import_linter_cache
+**/__pycache__
+**/*.pyc
+node_modules
+**/node_modules
+**/.next
+data
+assets
+docs
+infra
+*.md
+.env
+.env.*
+**/.env
+**/.env.*

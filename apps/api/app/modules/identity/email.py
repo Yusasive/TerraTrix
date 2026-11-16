@@ -1,12 +1,13 @@
 """Transactional email for sign-up and password reset.
 
-Amazon SES is the production sender (ARCHITECTURE §4) and is added with the
-deployment work. Until then local runs print messages to the console and tests
-collect them in memory; a deployed environment refuses to start without a sender.
+Amazon SES is the production sender (ARCHITECTURE §4). Local runs print messages to the
+console and tests collect them in memory; a deployed environment refuses to start without
+a sender. Messages carry single-use tokens, so they are never logged by the SES sender.
 """
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -32,6 +33,50 @@ class ConsoleEmailSender:
             file=sys.stderr,
             flush=True,
         )
+
+
+class SesClient(Protocol):
+    """The one boto3 SES v2 call used (boto3 clients are untyped)."""
+
+    def send_email(self, **kwargs: object) -> dict[str, object]: ...
+
+
+@dataclass(frozen=True)
+class SesEmailSender:
+    """Amazon SES v2. `from_address` must be a verified identity (a domain or an address)."""
+
+    from_address: str
+    client: SesClient
+    configuration_set: str | None = None
+
+    def _send_sync(self, message: Email) -> None:
+        params: dict[str, object] = {
+            "FromEmailAddress": self.from_address,
+            "Destination": {"ToAddresses": [message.to]},
+            "Content": {
+                "Simple": {
+                    "Subject": {"Data": message.subject, "Charset": "UTF-8"},
+                    "Body": {"Text": {"Data": message.body, "Charset": "UTF-8"}},
+                }
+            },
+        }
+        if self.configuration_set:
+            params["ConfigurationSetName"] = self.configuration_set
+        self.client.send_email(**params)
+
+    async def send(self, message: Email) -> None:
+        await asyncio.to_thread(self._send_sync, message)
+
+
+def ses_sender(
+    from_address: str, region: str | None = None, configuration_set: str | None = None
+) -> SesEmailSender:
+    """A sender on a real boto3 client (credentials come from the task role)."""
+    import boto3  # imported lazily: only deployed environments need it
+
+    return SesEmailSender(
+        from_address, boto3.client("sesv2", region_name=region), configuration_set
+    )
 
 
 @dataclass

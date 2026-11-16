@@ -59,6 +59,7 @@ module "app" {
   live_api_hosts      = ["api.${var.domain}"]
   sandbox_api_hosts   = ["sandbox.api.${var.domain}"]
   app_base_url        = "https://app.${var.domain}"
+  email_domain        = var.domain
 
   api_desired_count       = 1
   dashboard_desired_count = 1
@@ -67,13 +68,26 @@ module "app" {
   log_retention_days      = 14
   deletion_protection     = false
 
-  redis_endpoint          = module.data.redis_endpoint
-  queue_urls              = module.data.queue_urls
-  queue_arns              = module.data.queue_arns
-  cog_bucket              = module.data.cog_bucket
-  cog_bucket_arn          = module.data.cog_bucket_arn
-  coordinates_key_arn     = module.data.coordinates_key_arn
-  storage_key_arn         = module.data.storage_key_arn
-  database_url_secret_arn = module.data.database_url_secret_arn
-  jwt_secret_arn          = module.data.jwt_secret_arn
+  redis_endpoint                   = module.data.redis_endpoint
+  queue_urls                       = module.data.queue_urls
+  queue_arns                       = module.data.queue_arns
+  cog_bucket                       = module.data.cog_bucket
+  cog_bucket_arn                   = module.data.cog_bucket_arn
+  coordinates_key_arn              = module.data.coordinates_key_arn
+  storage_key_arn                  = module.data.storage_key_arn
+  database_url_secret_arn          = module.data.database_url_secret_arn
+  migrator_database_url_secret_arn = module.data.migrator_database_url_secret_arn
+  jwt_secret_arn                   = module.data.jwt_secret_arn
+}
+
+module "github_deploy" {
+  source = "../../modules/github_deploy"
+
+  name                 = local.name
+  github_repository    = var.github_repository
+  ecr_repository_arns  = module.app.ecr_repository_arns
+  ecs_cluster_name     = module.app.cluster_name
+  task_family_prefix   = local.name
+  passable_role_arns   = concat([module.app.execution_role_arn], module.app.task_role_arns)
+  create_oidc_provider = var.create_github_oidc_provider
 }

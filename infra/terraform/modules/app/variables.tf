@@ -134,3 +134,12 @@ variable "deletion_protection" {
   type    = bool
   default = true
 }
+
+variable "email_domain" {
+  description = "Domain verified in SES for outgoing mail (sign-up and password reset)."
+  type        = string
+}
+
+variable "migrator_database_url_secret_arn" {
+  type = string
+}

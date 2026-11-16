@@ -1284,7 +1284,7 @@ After purge, the dashboard and PDF show the H3 cell centroid labelled "approxima
 
 ### 18.3 Envelope encryption
 
-- AWS Encryption SDK for Python with a **caching cryptographic materials manager**: data key reused for at most 5 minutes or 10,000 records per task, encryption context `{org_id, report_id, purpose: "coords"}` bound to each ciphertext (C11).
+- ~~AWS Encryption SDK with a caching cryptographic materials manager (C11)~~ **Changed (16 Nov 2026):** each report has its own data key, wrapped by one KMS `Encrypt` call that carries the encryption context `{org_id, report_id, purpose: "coords"}`. The SDK's cache is keyed by encryption context, and ours contains the report id, so it could never hit. Cost: one in-region KMS call per report (about 10 to 30 ms, about 3 US cents per 10,000 reports). `KmsKeyProvider` in `app.modules.privacy.crypto`; the API refuses to start in a deployed environment without `TT_COORDS_KMS_KEY_ID`.
 - Decryption is only performed for users with `risk_manager`+ on the report detail page, and for PDF rendering at 3-decimal precision. Every decryption for display writes an audit log entry.
 
 ### 18.4 PII detection

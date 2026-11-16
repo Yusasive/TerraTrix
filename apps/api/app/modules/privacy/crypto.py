@@ -5,9 +5,13 @@ The data key is wrapped by a key provider and stored next to the ciphertext. The
 encryption context {org_id, report_id, purpose} is bound as associated data, so a
 ciphertext cannot be moved to another report or organization.
 
-Key providers: a local master key (development and tests) and, when deployed, AWS
-KMS (with the data-key cache of decision C11), added with the AWS stack. A deployed
-environment refuses to start without KMS rather than store weakly protected data.
+Key providers: a local master key (development and tests) and, when deployed, AWS KMS.
+A deployed environment refuses to start without KMS rather than store weakly protected data.
+
+KMS wraps each report's data key with one `Encrypt` call carrying the same encryption
+context. Decision C11 proposed the Encryption SDK's data-key cache, but that cache is keyed
+by context and ours includes the report id, so it could never hit; the per-report call costs
+about 10 to 30 ms in region and 3 US cents per 10,000 reports, which is accepted.
 """
 
 from __future__ import annotations
@@ -54,6 +58,58 @@ class LocalKeyProvider:
 
     def unwrap(self, wrapped: bytes, context: bytes) -> bytes:
         return AESGCM(self.master_key).decrypt(wrapped[:NONCE], wrapped[NONCE:], context)
+
+
+class KmsClient(Protocol):
+    """The two boto3 KMS calls used (boto3 clients are untyped)."""
+
+    def encrypt(self, **kwargs: object) -> dict[str, bytes]: ...
+
+    def decrypt(self, **kwargs: object) -> dict[str, bytes]: ...
+
+
+@dataclass(frozen=True)
+class KmsKeyProvider:
+    """Wraps data keys with a customer-managed KMS key, binding the encryption context.
+
+    `key_id` is the key ARN, which doubles as the stored `key_ref`, so rows say which key
+    wrapped them and a later key can be introduced without breaking old reports.
+    """
+
+    key_id: str
+    client: KmsClient
+
+    @property
+    def key_ref(self) -> str:
+        return self.key_id
+
+    @staticmethod
+    def _encryption_context(context: bytes) -> dict[str, str]:
+        parsed = json.loads(context)
+        return {str(k): str(v) for k, v in parsed.items()}
+
+    def wrap(self, data_key: bytes, context: bytes) -> bytes:
+        response = self.client.encrypt(
+            KeyId=self.key_id,
+            Plaintext=data_key,
+            EncryptionContext=self._encryption_context(context),
+        )
+        return bytes(response["CiphertextBlob"])
+
+    def unwrap(self, wrapped: bytes, context: bytes) -> bytes:
+        response = self.client.decrypt(
+            KeyId=self.key_id,
+            CiphertextBlob=wrapped,
+            EncryptionContext=self._encryption_context(context),
+        )
+        return bytes(response["Plaintext"])
+
+
+def kms_provider(key_id: str, region: str | None = None) -> KmsKeyProvider:
+    """A provider on a real boto3 client (credentials come from the task role)."""
+    import boto3  # imported lazily: only deployed environments need it
+
+    return KmsKeyProvider(key_id=key_id, client=boto3.client("kms", region_name=region))
 
 
 @dataclass(frozen=True)
