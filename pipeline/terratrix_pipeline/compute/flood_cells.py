@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import h3
 import numpy as np
@@ -42,7 +43,8 @@ class CellFlood:
 
 def sample_points(cell_ids: list[str]) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.float64]]:
     """(owner index, [lat, lon]) of every sample point."""
-    owners, coords = [], []
+    owners: list[int] = []
+    coords: list[tuple[float, float]] = []
     for i, cell in enumerate(cell_ids):
         kids = h3.cell_to_children(cell, CHILD_RESOLUTION)
         owners.extend([i] * len(kids))
@@ -67,7 +69,7 @@ def read_stack(
         order = order[np.argsort(key[order], kind="stable")]
         blocks_per_row = (src.width + bw - 1) // bw
         sorted_keys = key[order]
-        starts = (
+        starts: Any = (
             np.flatnonzero(np.r_[True, sorted_keys[1:] != sorted_keys[:-1]]) if order.size else []
         )
         ends = np.r_[starts[1:], order.size] if order.size else []
@@ -87,7 +89,7 @@ def cell_flood(cog: Path, cell_ids: list[str]) -> CellFlood:
     raw = read_stack(cog, coords[:, 0], coords[:, 1])
     cells = pd.DataFrame({"cell_id": cell_ids})
     samples: dict[str, npt.NDArray[np.float64]] = {}
-    n_valid = np.zeros(len(cell_ids))
+    n_valid = np.zeros(len(cell_ids), dtype=np.int64)
     for name in FLOOD_INDICATORS:
         col = raw[:, _BAND[name]]
         valid = col != NODATA

@@ -13,7 +13,7 @@ import base64
 import hashlib
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -31,22 +31,31 @@ from app.modules.access.limits import QuotaCounter, plan_limits
 from app.modules.access.service import Principal
 from app.modules.privacy.crypto import CoordinateCipher
 from app.modules.privacy.pii import find_pii
+from app.modules.reports.flood_stack import FloodStackReader
 from app.modules.reports.schemas import RiskReportIn
 from terratrix_scoring import (
     Calendars,
+    ConfidenceLevel,
+    ConfidenceParts,
     Crop,
+    FloodPoint,
     Hazard,
     ModelConfig,
     PlantingBucket,
+    RiskFacts,
     SeasonOutOfRangeError,
     Zone,
     band_for,
     composite,
+    confidence,
+    evaluate,
     resolve_bucket,
+    score_flood,
     season_window,
     select_reasons,
     subscore,
 )
+from terratrix_scoring.policy import DEFAULT_POLICY_VERSION, DEFAULT_RULES
 from terratrix_scoring.reasons import render
 from terratrix_scoring.subscore import HazardResult, IndicatorInput
 
@@ -176,6 +185,43 @@ def _flood_block(row: Any, cfg: ModelConfig) -> tuple[dict[str, Any], HazardResu
     return block, result
 
 
+POINT_RESOLUTION_M = 30
+FLOOD_QUANTILE_CODES = ("HAND", "DIST_RIVER", "GSW_OCC_500M", "RX5DAY")
+
+
+def _flood_point_block(point: FloodPoint, result: HazardResult, cfg: ModelConfig) -> dict[str, Any]:
+    """Flood at the exact location, from the 30 m stack."""
+    variables: dict[str, dict[str, object]] = {
+        "HAND": {"x": round(point.hand_m or 0, 1)},
+        "DIST_RIVER": {"d": round((point.dist_river_m or 0) / 1000, 1)},
+        "GSW_OCC_500M": {},
+        "RX5DAY": {},
+    }
+    return {
+        "score": result.score,
+        "level": band_for(result.score, cfg.bands).value,
+        "resolution_m": POINT_RESOLUTION_M,
+        "basis": "point_30m",
+        "evidence": {
+            "elevation_m": None if point.elev_m is None else round(point.elev_m),
+            "height_above_nearest_drainage_m": None
+            if point.hand_m is None
+            else round(point.hand_m, 1),
+            "distance_to_major_river_km": None
+            if point.dist_river_m is None
+            else round(point.dist_river_m / 1000, 1),
+            "surface_water_occurrence_pct": None
+            if point.gsw_occ_500m is None
+            else round(point.gsw_occ_500m),
+            "max_5day_rainfall_mm": point.rx5day_mm,
+            "satellite_flood_history_included": False,
+        },
+        "reasons": [
+            {"code": r.code, "text": r.text} for r in select_reasons(result, variables, cfg)
+        ],
+    }
+
+
 HEAT_RESOLUTION_KM = 9
 
 
@@ -236,6 +282,17 @@ def _unavailable(resolution: dict[str, float]) -> dict[str, Any]:
 
 
 @dataclass
+class Assessment:
+    """Everything a report says about risk: the three blocks, the summary and what follows."""
+
+    blocks: dict[str, dict[str, Any]]
+    summary: dict[str, Any]
+    recommendation: dict[str, Any] | None
+    notices: list[dict[str, str]]
+    has_flood: bool
+
+
+@dataclass
 class ReportService:
     sessions: async_sessionmaker[AsyncSession]
     redis: Redis
@@ -243,6 +300,10 @@ class ReportService:
     cipher: CoordinateCipher
     cfg: ModelConfig
     calendars: Calendars
+    flood_stack: FloodStackReader | None = None
+    _quantiles: dict[tuple[str, str, str, int], dict[str, list[float]]] = field(
+        default_factory=dict
+    )
 
     # --- create -----------------------------------------------------------------------
 
@@ -318,6 +379,198 @@ class ReportService:
             )
         payload: dict[str, Any] = row.payload
         return payload
+
+    # --- assessment -------------------------------------------------------------------
+
+    async def _flood_quantiles(
+        self,
+        session: AsyncSession,
+        data_version: str,
+        crop: Crop,
+        bucket: PlantingBucket,
+        window: int,
+    ) -> dict[str, list[float]]:
+        """National quantile tables for the flood indicators. A published version never
+        changes, so they are cached for the life of the process."""
+        key = (data_version, crop.value, bucket.value, window)
+        if key not in self._quantiles:
+            rows = await session.execute(
+                text(
+                    "SELECT indicator, quantiles FROM ref.percentile_tables WHERE data_version = :dv "
+                    "AND crop_type = :crop AND planting_bucket = :b AND hist_window = :w "
+                    "AND indicator = ANY(:codes)"
+                ),
+                {
+                    "dv": data_version,
+                    "crop": crop.value,
+                    "b": bucket.value,
+                    "w": window,
+                    "codes": list(FLOOD_QUANTILE_CODES),
+                },
+            )
+            self._quantiles[key] = {r.indicator: [float(x) for x in r.quantiles] for r in rows}
+        return self._quantiles[key]
+
+    async def _assess(
+        self,
+        session: AsyncSession,
+        scores: Any,
+        body: RiskReportIn,
+        crop: Crop,
+        bucket: PlantingBucket,
+        gcal: Any,
+        state: str,
+        data_version: str,
+    ) -> Assessment:
+        cfg = self.cfg
+        ind = (
+            json.loads(scores.indicators)
+            if isinstance(scores.indicators, str)
+            else scores.indicators
+        )
+        drought_block, drought_result = _drought_block(scores, crop, body.historical_years, cfg)
+
+        # Flood: the 30 m stack at the exact point, else the cell average.
+        flood_block: dict[str, Any] | None = None
+        flood_result: HazardResult | None = None
+        point_level = False
+        point = (
+            await self.flood_stack.read(body.latitude, body.longitude) if self.flood_stack else None
+        )
+        if point is not None:
+            quantiles = await self._flood_quantiles(
+                session, data_version, crop, bucket, body.historical_years
+            )
+            if {"HAND", "DIST_RIVER", "GSW_OCC_500M"} <= set(quantiles):
+                point = replace(point, rx5day_mm=ind["values"].get("RX5DAY"))
+                flood_result = score_flood(point, quantiles, cfg)
+                flood_block = _flood_point_block(point, flood_result, cfg)
+                point_level = True
+        if flood_block is None and scores.flood_cell_score is not None:
+            flood_block, flood_result = _flood_block(scores, cfg)
+        has_flood = flood_result is not None
+
+        heat_block, heat_result = (
+            _heat_block(scores, crop, body.historical_years, cfg, self.calendars)
+            if scores.heat_score is not None
+            else (None, None)
+        )
+
+        summary: dict[str, Any] = {
+            "composite_score": None,
+            "risk_level": None,
+            "dominant_hazard": None,
+            "confidence": None,
+        }
+        notices: list[dict[str, str]] = []
+        recommendation: dict[str, Any] | None = None
+
+        if flood_result is not None and heat_result is not None:
+            comp = composite(flood_result, drought_result, heat_result, crop, cfg)
+            summary.update(
+                composite_score=comp.score,
+                risk_level=comp.level.value,
+                dominant_hazard=comp.dominant_hazard.value,
+            )
+            agreement = (
+                json.loads(scores.confidence_parts)
+                if isinstance(scores.confidence_parts, str)
+                else scores.confidence_parts
+            ).get("source_agreement")
+            if agreement is None:
+                notices.append(
+                    {
+                        "code": "CONFIDENCE_PENDING",
+                        "text": "Confidence and the recommendation are not yet available: "
+                        "they need the rainfall source-agreement check, which has not been published.",
+                    }
+                )
+            else:
+                missing = (
+                    len(flood_result.missing)
+                    + len(drought_result.missing)
+                    + len(heat_result.missing)
+                )
+                conf = confidence(
+                    ConfidenceParts(
+                        resolution_factor=1.0
+                        if point_level
+                        else cfg.confidence.cell_flood_resolution_factor,
+                        source_agreement=float(agreement),
+                        record_completeness=1.0,  # CHIRPS and ERA5 are complete over Nigerian land
+                        s1_seasons_observed=0,
+                        missing_indicators=missing,
+                    ),
+                    cfg,
+                )
+                level = conf.level
+                if not gcal.typical and level is ConfidenceLevel.HIGH:
+                    level = ConfidenceLevel.MEDIUM  # methodology §10: atypical crops cap at Medium
+                summary["confidence"] = {"score": conf.score, "level": level.value}
+                rec = evaluate(
+                    DEFAULT_RULES,
+                    RiskFacts(
+                        composite_score=comp.score,
+                        flood_score=flood_result.score,
+                        drought_score=drought_result.score,
+                        heat_score=heat_result.score,
+                        risk_level=comp.level,
+                        confidence_level=level,
+                        crop_type=crop,
+                        state=state,
+                        dominant_hazard=comp.dominant_hazard,
+                    ),
+                    DEFAULT_POLICY_VERSION,
+                )
+                recommendation = rec.model_dump()
+                if level is ConfidenceLevel.LOW:
+                    notices.append(
+                        {"code": "DATA_LOW_CONFIDENCE", "text": render("DATA_LOW_CONFIDENCE", {})}
+                    )
+        else:
+            absent = [
+                name
+                for name, present in (("flood", has_flood), ("heat", heat_result is not None))
+                if not present
+            ]
+            notices.append(
+                {
+                    "code": "DATA_HAZARDS_PENDING",
+                    "text": " and ".join(absent).capitalize()
+                    + (" scores are" if len(absent) > 1 else " score is")
+                    + " not yet available, so no composite score or recommendation is given.",
+                }
+            )
+
+        if has_flood and not point_level:
+            notices.append(
+                {
+                    "code": "FLOOD_CELL_AVERAGE",
+                    "text": "The flood score describes the surrounding area "
+                    "(about 5 km²), not the exact plot, and does not yet include "
+                    "satellite flood history.",
+                }
+            )
+        if flood_result is not None and "INUND_FREQ" in flood_result.missing and point_level:
+            notices.append(
+                {
+                    "code": "DATA_INDICATOR_UNAVAILABLE",
+                    "text": render("DATA_INDICATOR_UNAVAILABLE", {}),
+                }
+            )
+        if not gcal.typical:
+            notices.append({"code": "CROP_ATYPICAL_ZONE", "text": render("CROP_ATYPICAL_ZONE", {})})
+        return Assessment(
+            blocks={
+                "flood_risk": flood_block or _unavailable({"resolution_m": POINT_RESOLUTION_M}),
+                "drought_risk": drought_block,
+                "heat_stress": heat_block or _unavailable({"resolution_km": HEAT_RESOLUTION_KM}),
+            },
+            summary=summary,
+            recommendation=recommendation,
+            notices=notices,
+            has_flood=has_flood,
+        )
 
     async def _locate(self, session: AsyncSession, lat: float, lng: float) -> Any:
         cell_id = h3.latlng_to_cell(lat, lng, H3_RESOLUTION)
@@ -407,7 +660,7 @@ class ReportService:
             scores = (
                 await session.execute(
                     text(
-                        "SELECT drought_score, heat_score, flood_cell_score, indicators "
+                        "SELECT drought_score, heat_score, flood_cell_score, indicators, confidence_parts "
                         "FROM ref.cell_scores WHERE data_version = :dv AND cell_id = :c "
                         "AND crop_type = :crop AND planting_bucket = :b AND hist_window = :w"
                     ),
@@ -444,67 +697,18 @@ class ReportService:
             ).scalar_one() and principal.livemode
 
             gcal = self.calendars.calendar_for(crop, zone)
-            has_flood = scores.flood_cell_score is not None
-            has_heat = scores.heat_score is not None
-            drought_block, drought_result = _drought_block(
-                scores, crop, body.historical_years, self.cfg
+            assessment = await self._assess(
+                session,
+                scores,
+                body,
+                crop,
+                match.bucket,
+                gcal,
+                state,
+                versions.active_data_version,
             )
-            flood_block, flood_result = (
-                _flood_block(scores, self.cfg) if has_flood else (None, None)
-            )
-            heat_block, heat_result = (
-                _heat_block(scores, crop, body.historical_years, self.cfg, self.calendars)
-                if has_heat
-                else (None, None)
-            )
-            summary: dict[str, Any] = {
-                "composite_score": None,
-                "risk_level": None,
-                "dominant_hazard": None,
-                "confidence": None,
-            }
-            notices: list[dict[str, str]] = []
-            if flood_result is not None and heat_result is not None:
-                comp = composite(flood_result, drought_result, heat_result, crop, self.cfg)
-                summary.update(
-                    composite_score=comp.score,
-                    risk_level=comp.level.value,
-                    dominant_hazard=comp.dominant_hazard.value,
-                )
-                notices.append(
-                    {
-                        "code": "CONFIDENCE_PENDING",
-                        "text": "Confidence and the recommendation are not yet available: "
-                        "they need the rainfall source-agreement check, which has not been published.",
-                    }
-                )
-            else:
-                missing = [
-                    name
-                    for name, present in (("flood", has_flood), ("heat", has_heat))
-                    if not present
-                ]
-                notices.append(
-                    {
-                        "code": "DATA_HAZARDS_PENDING",
-                        "text": " and ".join(missing).capitalize()
-                        + (" scores are" if len(missing) > 1 else " score is")
-                        + " not yet available, so no composite score or recommendation is given.",
-                    }
-                )
-            if has_flood:
-                notices.append(
-                    {
-                        "code": "FLOOD_CELL_AVERAGE",
-                        "text": "The flood score describes the surrounding area "
-                        "(about 5 km²), not the exact plot, and does not yet include "
-                        "satellite flood history.",
-                    }
-                )
-            if not gcal.typical:
-                notices.append(
-                    {"code": "CROP_ATYPICAL_ZONE", "text": render("CROP_ATYPICAL_ZONE", {})}
-                )
+            summary, notices = assessment.summary, assessment.notices
+            has_flood = assessment.has_flood
 
             created_at = datetime.now(UTC)
             data: dict[str, Any] = {
@@ -536,12 +740,10 @@ class ReportService:
                 },
                 "risk_summary": summary,
                 "breakdown": {
-                    "flood_risk": flood_block or _unavailable({"resolution_m": 30}),
-                    "drought_risk": drought_block,
-                    "heat_stress": heat_block or _unavailable({"resolution_km": 9}),
+                    **assessment.blocks,
                 },
                 "seasonal_outlook": None,
-                "recommendation": None,
+                "recommendation": assessment.recommendation,
                 "notices": notices,
                 "metadata": {
                     "model_version": versions.active_model_version,
@@ -632,9 +834,10 @@ class ReportService:
                     "INSERT INTO reports.risk_reports (id, org_id, livemode, created_by_key, created_by_user, "
                     "client_reference, cell_id, state, lga, crop_type, season_start, planting_bucket, "
                     "agri_year, hist_window, model_version, data_version, is_repeat_cell, "
-                    "composite_score, risk_level, idempotency_key, request_hash, payload) VALUES (:id, :o, :live, :key, :user, :ref, "
+                    "composite_score, risk_level, confidence, policy_version, idempotency_key, request_hash, "
+                    "payload) VALUES (:id, :o, :live, :key, :user, :ref, "
                     ":cell, :state, :lga, :crop, :season, :bucket, :year, :window, :mv, :dv, :repeat, "
-                    ":comp, :level, :idem, :hash, CAST(:payload AS jsonb))"
+                    ":comp, :level, :conf, :policy, :idem, :hash, CAST(:payload AS jsonb))"
                 ),
                 {
                     "id": report_id,
@@ -656,6 +859,8 @@ class ReportService:
                     "repeat": repeat,
                     "comp": data["risk_summary"]["composite_score"],
                     "level": data["risk_summary"]["risk_level"],
+                    "conf": (data["risk_summary"]["confidence"] or {}).get("score"),
+                    "policy": (data["recommendation"] or {}).get("policy_version"),
                     "idem": idempotency_key,
                     "hash": digest,
                     "payload": json.dumps(data),

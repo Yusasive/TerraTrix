@@ -85,8 +85,8 @@ async def test_create_report_with_drought_only(
     assert heat["reasons"][0]["code"] == "HT_SENSITIVE_STAGE_HEAT"
     assert "35°C during flowering" in heat["reasons"][0]["text"]
 
-    # All three hazards: composite and dominant hazard. Confidence and the recommendation
-    # wait for the source-agreement data.
+    # All three hazards: composite and dominant hazard. Agreement is published for this
+    # cell, so confidence and the recommendation follow (no stack here: cell-average flood).
     summary = data["risk_summary"]
     scores = {
         h: data["breakdown"][f"{h}_risk" if h != "heat" else "heat_stress"]["score"]
@@ -97,9 +97,9 @@ async def test_create_report_with_drought_only(
     assert summary["composite_score"] == expected
     assert summary["risk_level"] in {"MODERATE", "HIGH", "EXTREME"}
     assert summary["dominant_hazard"] == max(scores, key=lambda h: scores[h])
-    assert summary["confidence"] is None
-    assert data["recommendation"] is None
-    assert data["notices"][0]["code"] == "CONFIDENCE_PENDING"
+    assert summary["confidence"] == {"score": 0.5, "level": "MEDIUM"}
+    assert data["recommendation"]["policy_version"] == "terratrix_default_v1"
+    assert all(n["code"] != "CONFIDENCE_PENDING" for n in data["notices"])
     assert data["metadata"]["data_version"] == published
 
     # Stored copy keeps 3 decimals only.

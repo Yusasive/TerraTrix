@@ -123,8 +123,7 @@ async def api(
             yield c
 
 
-@pytest.fixture
-async def owner(api: AsyncClient, outbox: MemoryEmailSender) -> dict[str, str]:
+async def _signed_in_owner(api: AsyncClient, outbox: MemoryEmailSender) -> dict[str, str]:
     """A verified, signed-in organization owner: access token, org and user ids."""
     password = "a long enough passphrase"
     body = {
@@ -147,6 +146,12 @@ async def owner(api: AsyncClient, outbox: MemoryEmailSender) -> dict[str, str]:
     }
 
 
+@pytest.fixture
+async def owner(api: AsyncClient, outbox: MemoryEmailSender) -> dict[str, str]:
+    """A verified, signed-in organization owner: access token, org and user ids."""
+    return await _signed_in_owner(api, outbox)
+
+
 MigratorSql = Callable[..., Awaitable[None]]
 
 
@@ -165,11 +170,15 @@ def migrator_sql(migrated_db: None) -> MigratorSql:
 
 # --- a small published data version for report tests ---------------------------------
 
-TEST_DV = "test-api-v3"
+TEST_DV = "test-api-v4"
 KANO = (12.0, 8.52)  # inside the test country
 NORTH_EDGE = (13.95, 8.0)  # border cell outside the test country (edge at 13.9N)
 SPLIT = (9.0, 7.5)  # LGA-split cell; its centre lies in "Split East"
 FLOOD_ONLY = (10.0, 8.0)  # has a flood score but no heat score
+LOW_AGREEMENT = (
+    11.0,
+    6.0,
+)  # all three hazards, but CHIRPS and ERA5 disagree; outside the test stack
 DROUGHT_PCT = {
     "DRT_FREQ": 80.0,
     "DRY_SPELLS": 75.0,
@@ -278,6 +287,7 @@ async def _seed_reference() -> None:
                 (NORTH_EDGE, "Sokoto", "Illela", "SUDAN_SAVANNA", True, False),
                 (SPLIT, "Kaduna", "Split West", "NORTHERN_GUINEA_SAVANNA", False, True),
                 (FLOOD_ONLY, "Kaduna", "Mid", "NORTHERN_GUINEA_SAVANNA", False, False),
+                (LOW_AGREEMENT, "Niger", "Mokwa", "NORTHERN_GUINEA_SAVANNA", False, False),
             ]
             for (lat, lng), state, lga, aez, border, split in cells:
                 cell = h3.latlng_to_cell(lat, lng, 7)
@@ -303,12 +313,12 @@ async def _seed_reference() -> None:
                 )
             await conn.execute(
                 text(
-                    "CREATE TABLE ref.cell_scores_test_api_v3 (LIKE ref.cell_scores INCLUDING DEFAULTS INCLUDING CONSTRAINTS)"
+                    "CREATE TABLE ref.cell_scores_test_api_v4 (LIKE ref.cell_scores INCLUDING DEFAULTS INCLUDING CONSTRAINTS)"
                 )
             )
             await conn.execute(
                 text(
-                    "ALTER TABLE ref.cell_scores ATTACH PARTITION ref.cell_scores_test_api_v3 FOR VALUES IN ('test-api-v3')"
+                    "ALTER TABLE ref.cell_scores ATTACH PARTITION ref.cell_scores_test_api_v4 FOR VALUES IN ('test-api-v4')"
                 )
             )
             indicators = json.dumps(
@@ -322,21 +332,30 @@ async def _seed_reference() -> None:
             full_indicators = json.dumps(
                 {**json.loads(indicators), "flood": FLOOD_INDICATORS, "heat": HEAT_INDICATORS}
             )
-            for lat, lng in (KANO, NORTH_EDGE, SPLIT, FLOOD_ONLY):
-                with_flood = (lat, lng) in (KANO, FLOOD_ONLY)
-                with_heat = (lat, lng) == KANO  # SPLIT and the border cell have neither
+            agreement = {KANO: 0.8, LOW_AGREEMENT: 0.0}  # CHIRPS vs ERA5 correlation per cell
+            for lat, lng in (KANO, NORTH_EDGE, SPLIT, FLOOD_ONLY, LOW_AGREEMENT):
+                with_flood = (lat, lng) in (KANO, FLOOD_ONLY, LOW_AGREEMENT)
+                with_heat = (lat, lng) in (
+                    KANO,
+                    LOW_AGREEMENT,
+                )  # SPLIT and the border cell have neither
                 await conn.execute(
                     text(
                         "INSERT INTO ref.cell_scores (data_version, cell_id, crop_type, planting_bucket, "
                         "hist_window, model_version, drought_score, heat_score, flood_cell_score, "
                         "indicators, confidence_parts) VALUES "
                         "(:v, :c, 'maize', :b, 30, '1.0', :score, :heat, :flood, "
-                        "CAST(:ind AS jsonb), '{}')"
+                        "CAST(:ind AS jsonb), CAST(:parts AS jsonb))"
                     ),
                     {
                         "v": TEST_DV,
                         "c": h3.latlng_to_cell(lat, lng, 7),
                         "score": _drought_score(),
+                        "parts": json.dumps(
+                            {"source_agreement": agreement[(lat, lng)]}
+                            if (lat, lng) in agreement
+                            else {}
+                        ),
                         "heat": _heat_score() if with_heat else None,
                         "flood": _flood_score() if with_flood else None,
                         "ind": full_indicators
@@ -346,6 +365,22 @@ async def _seed_reference() -> None:
                         else indicators,
                         "b": "MAIN",
                     },
+                )
+            # National quantile tables (101 points) for the point-level flood indicators.
+            tables = {
+                "HAND": [float(i) for i in range(101)],  # metres
+                "DIST_RIVER": [100.0 * i for i in range(101)],  # metres
+                "GSW_OCC_500M": [float(i) for i in range(101)],  # percent
+                "RX5DAY": [2.0 * i for i in range(101)],  # mm
+            }
+            for indicator, q in tables.items():
+                await conn.execute(
+                    text(
+                        "INSERT INTO ref.percentile_tables (data_version, indicator, crop_type, "
+                        "planting_bucket, hist_window, quantiles) VALUES "
+                        "(:v, :i, 'maize', 'MAIN', 30, CAST(:q AS float8[]))"
+                    ),
+                    {"v": TEST_DV, "i": indicator, "q": q},
                 )
         # Boundaries are not versioned; other test modules replace them too.
         await conn.execute(text("DELETE FROM ref.admin_boundaries"))
@@ -381,3 +416,63 @@ async def published(migrated_db: None) -> str:
     """A tiny active data version: Kano, a border cell outside Nigeria, an LGA-split cell."""
     await _seed_reference()
     return TEST_DV
+
+
+# --- a synthetic flood stack around Kano (the point-level flood path) ---------------------
+
+PX = 1 / 3600
+STACK_HAND_M, STACK_DIST_M, STACK_GSW = 3.0, 1200.0, 20.0
+
+
+@pytest.fixture
+def flood_stack(tmp_path: Path) -> Path:
+    """Six uint16 bands over 11.9 to 12.1 N, 8.4 to 8.6 E with constant, known values."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+
+    from terratrix_scoring.flood import ELEV_OFFSET, NODATA
+
+    size = round(0.2 / PX)
+    data = np.full((6, size, size), NODATA, dtype=np.uint16)
+    data[0] = ELEV_OFFSET + 480
+    data[1] = round(STACK_HAND_M * 10)
+    data[2] = round(STACK_DIST_M / 10)
+    data[3] = round(STACK_GSW)
+    data[5] = 0
+    path = tmp_path / "flood_stack.tif"
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=size,
+        height=size,
+        count=6,
+        dtype="uint16",
+        crs="EPSG:4326",
+        transform=from_origin(8.4, 12.1, PX, PX),
+        nodata=NODATA,
+        tiled=True,
+        blockxsize=256,
+        blockysize=256,
+    ) as dst:
+        dst.write(data)
+    return path
+
+
+@pytest.fixture
+async def api_stack(
+    db_settings: Settings, clean_db: None, outbox: MemoryEmailSender, flood_stack: Path
+) -> AsyncIterator[AsyncClient]:
+    """The API with the synthetic flood stack configured."""
+    settings = db_settings.model_copy(update={"flood_stack_path": str(flood_stack)})
+    app = create_app(settings, email_sender=outbox)
+    async with LifespanManager(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            yield c
+
+
+@pytest.fixture
+async def owner_stack(api_stack: AsyncClient, outbox: MemoryEmailSender) -> dict[str, str]:
+    return await _signed_in_owner(api_stack, outbox)

@@ -410,7 +410,7 @@ confidence = 0.30 × resolution + 0.30 × source agreement + 0.20 × completenes
 
 | Component | Meaning |
 |---|---|
-| Resolution | 1.0 when 30 m flood data exists and the climate pixels lie fully inside Nigeria; lower near borders and coasts and in privacy mode |
+| Resolution | 1.0 when flood is read from the 30 m stack; **0.7 when it falls back to the cell average [R21]** (privacy mode, or the stack is unreadable) |
 | Source agreement | Correlation of seasonal rainfall between CHIRPS and ERA5 (0.25°) for the location, limited to 0 to 1 **[R20]** |
 | Completeness | Share of the historical record with valid data |
 | Flood coverage | Usable Sentinel-1 peak-season observations ÷ 6, at most 1 |
@@ -516,6 +516,7 @@ re-examined with pilot outcomes for v1.1 (TRD §24.5).
 | R18 | Ties at the ends of the distribution | A value shared at the minimum ranks 0, at the maximum 100; interior ties keep the middle rank | Found while checking R14: zero-inflated hazards must rank as least exposed, not moderate. Also applies to `INUND_FREQ` (never flooded ranks 0, previously about 20) | **Changed** |
 | R19 | Drought ranks across different planting windows | Open (*revisit* for v1.1) | First publish (2026.10-dev1): Ile-Ife scored 63 (High) against an expected Low/Moderate. South-west maize is planted mid-March in the early rains, so its window collects less rain than middle-belt windows over the May–August peak, and `DRT_FREQ` is 0 for over half of cells, so a single national-scale drought season in 30 ranks about 70th. Options: rank within zone group, or rank `DRT_FREQ` among non-zero cells only | No change yet |
 | R20 | Second rainfall source for source agreement | ERA5 single levels (0.25°, daily sum) instead of ERA5-Land (0.1°) | The ERA5-Land daily-statistics product omits accumulated variables, including precipitation (CDS dataset description), and the hourly route needs about 360 requests. Decided 15 Nov 2026 (product owner). ERA5 is coarser, so agreement reads lower where rain is patchy: *revisit* the 0.3 and 15% thresholds on the first full run | Source agreement values, confidence |
+| R21 | Resolution term for the cell-average flood fallback | 0.7 (`confidence.cell_flood_resolution_factor`), 1.0 when flood is read at 30 m | A cell average describes about 5 km², not the plot, so confidence must say so. With 30 m flood, good agreement and no Sentinel-1 yet, confidence tops out at 0.65 (Medium): High needs Sentinel-1 coverage too. Decided 16 Nov 2026 (product owner); border and coast adjustments are not implemented | Confidence, default policy rule for low confidence |
 
 ### 13.2 Product (M0-D5)
 

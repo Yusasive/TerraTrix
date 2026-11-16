@@ -44,6 +44,8 @@ class CompositeConfig(_Frozen):
 class ConfidenceConfig(_Frozen):
     weights: dict[str, float]
     s1_full_coverage_seasons: int = Field(gt=0)
+    # Resolution factor when flood comes from the cell average, not the 30 m stack (R21).
+    cell_flood_resolution_factor: float = Field(default=1.0, gt=0, le=1)
     high_threshold: float
     medium_threshold: float
 

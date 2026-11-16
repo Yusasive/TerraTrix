@@ -23,6 +23,7 @@ from app.modules.identity.service import IdentityService
 from app.modules.identity.tokens import JwtKeys
 from app.modules.privacy.crypto import CoordinateCipher, LocalKeyProvider
 from app.modules.reference.router import router as reference_router
+from app.modules.reports.flood_stack import FloodStackReader
 from app.modules.reports.router import router as reports_router
 from app.modules.reports.service import ReportService
 from terratrix_scoring import load_calendars, load_config
@@ -77,6 +78,9 @@ def create_app(
             cipher=cipher,
             cfg=load_config(settings.default_model_version),
             calendars=load_calendars(),
+            flood_stack=FloodStackReader(settings.flood_stack_path)
+            if settings.flood_stack_path
+            else None,
         )
         app.state.access = AccessService(
             sessions=sessions, redis=redis, bucket=TokenBucket(redis), quota=QuotaCounter(redis)

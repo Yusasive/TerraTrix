@@ -166,7 +166,7 @@ def run_block(
         return None  # sea
     gsw = _read_window(gsw_src, west, north, rows, cols, fill=0.0, resampling=Resampling.nearest)
     gsw[gsw >= 255] = 0.0  # 255 = no data
-    lat_centres = north - (np.arange(rows) + 0.5) * PIXEL_DEG
+    lat_centres = np.asarray(north - (np.arange(rows) + 0.5) * PIXEL_DEG, dtype=np.float64)
     layers = block_layers(dem, gsw, lat_centres)
     packed = _pack(core_dem, {k: v[pad : pad + core, pad : pad + core] for k, v in layers.items()})
     path = out_dir / block_name(lat, lon)

@@ -43,6 +43,9 @@ class Settings(BaseSettings):
 
     # Error reporting. Off unless a DSN is set; events are scrubbed before they leave (app.core.sentry).
     sentry_dsn: SecretStr | None = None
+    # Flood stack COG (local path, or s3:// / https:// read through GDAL). Unset: flood falls
+    # back to the cell average (ARCHITECTURE §8.6).
+    flood_stack_path: str | None = None
     log_level: str = "INFO"
     log_json: bool = True
 
