@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+account_id      = "000000000000"  # the tt-staging account
+certificate_arn = "arn:aws:acm:af-south-1:000000000000:certificate/replace-me"
+domain          = "staging.terratrix.io"

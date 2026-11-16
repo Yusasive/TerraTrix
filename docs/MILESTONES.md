@@ -358,7 +358,7 @@ A single-location risk report works end to end in **staging**, for any point in 
 
 | ID | Deliverable | Status |
 |---|---|---|
-| M1-E1 | Staging stack via Terraform: VPC, ALB + WAF, ECS, RDS + PostGIS, Redis, SQS, S3, KMS, Secrets Manager | ⬜ Not started |
+| M1-E1 | Staging stack via Terraform: VPC, ALB + WAF, ECS, RDS + PostGIS, Redis, SQS, S3, KMS, Secrets Manager | 🟡 Partial (16 Nov 2026): `infra/terraform` modules for network, data and app plus the staging environment (af-south-1, two AZs, one NAT, single-AZ RDS PostgreSQL 16, one Redis node, KMS keys for coordinates and storage, flood-stack bucket, the five SQS queues with DLQs, ALB with WAF, ECR, ECS services for risk-api and dashboard); passes `terraform fmt` and `validate`, never planned or applied. To do: state bucket and account id, ACM certificate, Dockerfiles and CI (M1-E2), database role bootstrap, secret values, KMS key provider in the API (M1-C5), worker service and purge schedule, Redis auth, then plan and apply with the tt-staging account |
 | M1-E2 | CI/CD: PR checks, merge → staging deploy, smoke tests, golden reports, reference locations | 🟡 Partial: PR checks (lint, types, tests, audits, migrations) done; deploys and smoke tests to do |
 | M1-E3 | OpenTelemetry → X-Ray, structured logs, Sentry, API health dashboard | 🟡 Partial: structured JSON logs done; tracing, Sentry, dashboard to do |
 
