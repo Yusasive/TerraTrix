@@ -85,13 +85,23 @@ downloads, so a one-command seed loads a tiny made-up version instead (the same 
 
 ```bash
 (cd apps/api && uv run alembic upgrade head)          # build the schema
-uv run python scripts/seed_dev_data.py                # a few cells around Kano; invented scores
+uv run python scripts/seed_dev_data.py                # a few cells around Kano (invented scores) and two demo accounts
 (cd apps/api && uv run uvicorn app.main:app --port 8000)          # terminal 1: the API
 cp apps/dashboard/.env.example apps/dashboard/.env.local && pnpm dashboard   # terminal 2: http://localhost:3000
 ```
 
-1. Open http://localhost:3000 and **create an account**. Mail is printed to the API terminal in local mode:
-   open the `verify-email` link it shows, press **Confirm email**, then sign in.
+1. Open http://localhost:3000 and sign in with a **ready-made account** (the seed creates them, already verified):
+
+   | Email | Password | Role |
+   |---|---|---|
+   | `owner@example.com` | `TerraTrix-Dev-2026` | owner: creates reports, manages API keys, sees usage |
+   | `viewer@example.com` | `TerraTrix-Dev-2026` | viewer: can look at reports, gets "forbidden" on creating them or managing keys |
+
+   Both belong to "Demo Microfinance Bank". These passwords are public, so the script only ever writes to a database on
+   your own machine. To go through the real sign-up instead, create an account: the verification link is printed in
+   the API terminal in local mode. Open it and press **Confirm email**.
+   If your database already holds real published data, add the accounts without touching it:
+   `uv run python scripts/seed_dev_data.py --users-only --url postgresql+asyncpg://terratrix:terratrix@localhost:5443/terratrix`.
 2. Open **Risk explorer**, click the map near Kano (12.0 N, 8.52 E) or type those coordinates, and press
    **Score this location**. You get a composite score, confidence, a suggested next step and the three hazards.
    The seed has only these places; anywhere else answers "outside the current coverage area", which is correct for it:
