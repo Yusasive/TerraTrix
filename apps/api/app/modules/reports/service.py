@@ -966,7 +966,11 @@ class ReportService:
                     text(
                         "SELECT id, client_reference, created_at, crop_type, planting_bucket, cell_id, "
                         "state, lga, composite_score, risk_level, "
-                        "payload->'breakdown'->'drought_risk'->>'score' AS drought_score "
+                        "payload->'breakdown'->'drought_risk'->>'score' AS drought_score, "
+                        "payload->'breakdown'->'flood_risk'->>'score' AS flood_score, "
+                        "payload->'breakdown'->'heat_stress'->>'score' AS heat_score, "
+                        "payload->'risk_summary'->>'dominant_hazard' AS dominant_hazard, "
+                        "payload->'risk_summary'->'confidence'->>'level' AS confidence_level "
                         "FROM reports.risk_reports "
                         "WHERE deleted_at IS NULL AND livemode = :live "
                         "AND (CAST(:crop AS text) IS NULL OR crop_type = :crop) "
@@ -990,6 +994,10 @@ class ReportService:
                 "composite_score": r.composite_score,
                 "risk_level": r.risk_level,
                 "drought_score": None if r.drought_score is None else int(r.drought_score),
+                "flood_score": None if r.flood_score is None else int(r.flood_score),
+                "heat_score": None if r.heat_score is None else int(r.heat_score),
+                "dominant_hazard": r.dominant_hazard,
+                "confidence_level": r.confidence_level,
             }
             for r in rows[:limit]
         ]

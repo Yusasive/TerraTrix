@@ -1,13 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Fira_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE } from "@/lib/brand-image";
 
 import "./globals.css";
 
-// One typeface for the whole product. `opsz` lets Inter draw tighter, sharper letters at large sizes.
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap", axes: ["opsz"] });
+// One typeface for the whole product. Fira Sans is a static font family, so only the weights the UI uses are loaded.
+const firaSans = Fira_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-fira-sans", display: "swap" });
 
 const siteUrl = process.env.TT_SITE_URL ?? process.env.RENDER_EXTERNAL_URL ?? "http://localhost:3000";
 
@@ -31,7 +31,7 @@ export const viewport: Viewport = { themeColor: "#10382c" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en-NG" className={inter.variable}>
+    <html lang="en-NG" className={firaSans.variable}>
       <body>{children}</body>
     </html>
   );

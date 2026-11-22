@@ -1,22 +1,16 @@
-# TerraTrix on Render: https://render.com/docs/blueprint-spec
-# Setup steps, secrets and the first deploy: docs/DEPLOY_RENDER.md
-#
-# Render has no African region; Frankfurt is the nearest to Nigeria. Moving data out of Nigeria
-# needs a documented transfer basis (PRD Q-T6), which is the same question as eu-west-1 had.
+
 
 databases:
   - name: tt-db
     databaseName: terratrix
     user: terratrix
     region: frankfurt
-    plan: basic-1gb
-    diskSizeGB: 20
+    plan: free
     postgresMajorVersion: "16"
     # Internal access only. To publish data from your laptop add your IP here, publish, then remove it.
     ipAllowList: []
 
 envVarGroups:
-  # Values shared by the API, the purge job and the database bootstrap, generated once.
   - name: tt-shared
     envVars:
       - key: TT_ENV
@@ -34,8 +28,7 @@ services:
   - type: keyvalue
     name: tt-redis
     region: frankfurt
-    plan: starter
-    # Every key has a TTL, so evict least recently used keys that have one.
+    plan: free # 25 MB, not persisted: rate-limit counters reset when it restarts
     maxmemoryPolicy: volatile-lru
     ipAllowList: []
 
@@ -45,17 +38,15 @@ services:
     dockerfilePath: ./apps/api/Dockerfile
     dockerContext: .
     region: frankfurt
-    plan: standard
+    plan: free
     healthCheckPath: /api/v1/health
-    # Creates the database roles and extensions, then migrates, before the new version takes traffic.
-    preDeployCommand: python -m app.bootstrap && alembic upgrade head
     autoDeployTrigger: checksPass
-    # The flood stack (about 5 GB) lives on a disk. A service with a disk runs one instance
-    # and redeploys with a short gap; without the file, flood falls back to the cell average.
-    disk:
-      name: tt-data
-      mountPath: /data
-      sizeGB: 10
+    # Free services have no preDeployCommand, so bootstrap and migrate on start (both are idempotent).
+    # One worker: a free instance has 512 MB of memory.
+    dockerCommand: >-
+      sh -c "python -m app.bootstrap && alembic upgrade head &&
+      exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1
+      --proxy-headers --forwarded-allow-ips '*' --no-server-header --no-access-log"
     envVars:
       - fromGroup: tt-shared
       - key: TT_DB_HOST
@@ -71,14 +62,11 @@ services:
           type: keyvalue
           name: tt-redis
           property: connectionString
-      - key: TT_FLOOD_STACK_PATH
-        value: /data/flood_stack_30m.tif
+      # Free Postgres allows 100 connections; keep the pool small.
+      - key: TT_DATABASE_POOL_SIZE
+        value: "5"
       - key: TT_APP_BASE_URL
         sync: false # https://<your dashboard URL>, used in emailed links
-      - key: TT_LIVE_API_HOSTS
-        sync: false # JSON list, e.g. ["api.example.com"]; leave empty until domains exist
-      - key: TT_SANDBOX_API_HOSTS
-        sync: false # e.g. ["sandbox.api.example.com"]
       - key: TT_JWT_PRIVATE_KEY
         sync: false # RS256 private key (PEM): python scripts/render_secrets.py
       - key: TT_COORDS_KEYS
@@ -93,8 +81,6 @@ services:
         sync: false
       - key: TT_SMTP_PASSWORD
         sync: false
-      - key: TT_SENTRY_DSN
-        sync: false # optional
 
   - type: web
     name: tt-dashboard
@@ -102,7 +88,7 @@ services:
     dockerfilePath: ./apps/dashboard/Dockerfile
     dockerContext: .
     region: frankfurt
-    plan: starter
+    plan: free
     healthCheckPath: /login
     autoDeployTrigger: checksPass
     envVars:
@@ -112,21 +98,3 @@ services:
         sync: false # public URL of tt-api, e.g. https://tt-api.onrender.com
       - key: TT_SITE_URL
         sync: false # public URL of this dashboard; makes link-preview image URLs absolute
-
-  # Deletes exact coordinates whose retention period has passed (01:00 Nigerian time).
-  - type: cron
-    name: tt-purge
-    runtime: docker
-    dockerfilePath: ./apps/api/Dockerfile
-    dockerContext: .
-    region: frankfurt
-    plan: starter
-    schedule: "0 0 * * *"
-    dockerCommand: python -m app.maintenance purge
-    autoDeployTrigger: checksPass
-    envVars:
-      - fromGroup: tt-shared
-      - key: TT_DB_HOST
-        fromDatabase:
-          name: tt-db
-          property: host

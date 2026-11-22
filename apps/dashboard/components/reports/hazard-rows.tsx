@@ -54,7 +54,7 @@ export function HazardRows({ report }: { report: RiskReport }) {
                   <RiskBandBadge band={block.level} />
                 </span>
               ) : (
-                <span className="text-xs text-muted-foreground">Not available yet</span>
+                <span className="text-xs text-muted-foreground">No data</span>
               )}
             </div>
             {block.score !== null ? (

@@ -62,7 +62,7 @@ export default async function DevelopersPage() {
           <CardHeader>
             <CardTitle>Create an API key</CardTitle>
             <CardDescription>
-              Send it as <code className="font-mono text-xs">Authorization: Bearer tt_test_…</code>
+              Send it as <code className="text-xs tabular-nums">Authorization: Bearer tt_test_…</code>
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -100,7 +100,7 @@ export default async function DevelopersPage() {
                   {keys.map((k) => (
                     <tr key={k.id} className={k.revoked_at ? "border-b border-border text-muted-foreground" : "border-b border-border"}>
                       <td className="py-3 pr-4 font-medium">{k.label}</td>
-                      <td className="py-3 pr-4 font-mono text-xs">{k.prefix}…</td>
+                      <td className="py-3 pr-4 text-xs tabular-nums">{k.prefix}…</td>
                       <td className="py-3 pr-4">
                         {k.revoked_at ? (
                           <Badge>Revoked</Badge>

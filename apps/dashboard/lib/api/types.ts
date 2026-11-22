@@ -68,4 +68,8 @@ export type ReportListItem = {
   composite_score: number | null;
   risk_level: RiskBand | null;
   drought_score: number | null;
+  flood_score: number | null;
+  heat_score: number | null;
+  dominant_hazard: "flood" | "drought" | "heat" | null;
+  confidence_level: "LOW" | "MEDIUM" | "HIGH" | null;
 };

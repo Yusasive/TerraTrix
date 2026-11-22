@@ -8,8 +8,11 @@ import { useEffect, useRef, useState } from "react";
 
 export type Point = { latitude: number; longitude: number };
 
+const NIGERIA: [[number, number], [number, number]] = [
+  [2.7, 4.2],
+  [14.7, 13.9],
+];
 // Nigeria with a margin, so a point near the border can still be picked.
-const CENTER: [number, number] = [8.7, 9.1];
 const BOUNDS: [[number, number], [number, number]] = [
   [1.5, 3.0],
   [16.0, 15.3],
@@ -63,8 +66,9 @@ export function LocationMap({ point, onPick, styleUrl }: Props) {
       const instance = new maplibre.Map({
         container: container.current,
         style: styleUrl,
-        center: CENTER,
-        zoom: 5.2,
+        // Open on the whole country at any screen size (a fixed zoom cut off the north and south on phones).
+        bounds: NIGERIA,
+        fitBoundsOptions: { padding: 16 },
         maxBounds: BOUNDS,
         attributionControl: { compact: true },
       });
@@ -75,6 +79,8 @@ export function LocationMap({ point, onPick, styleUrl }: Props) {
       });
       instance.on("load", () => {
         setFailed(false);
+        // MapLibre opens the compact attribution at start; on a small map it covers the bottom. The (i) button still opens it.
+        container.current?.querySelector(".maplibregl-ctrl-attrib.maplibregl-compact-show")?.classList.remove("maplibregl-compact-show");
         syncMarker();
       });
       map.current = instance;

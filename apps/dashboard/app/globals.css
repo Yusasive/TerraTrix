@@ -25,7 +25,10 @@
 }
 
 @theme inline {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-fira-sans), ui-sans-serif, system-ui, sans-serif;
+  /* Fira Sans is the only typeface: sans, mono and serif all resolve to it. */
+  --font-mono: var(--font-fira-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-fira-sans), ui-sans-serif, system-ui, sans-serif;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -80,7 +83,6 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-optical-sizing: auto;
     text-rendering: optimizeLegibility;
   }
   :focus-visible {

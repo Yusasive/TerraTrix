@@ -10,7 +10,8 @@
 | `tt-dashboard` | Docker web service | |
 | `tt-purge` | Cron job, 00:00 UTC (01:00 in Nigeria) | deletes expired exact coordinates |
 
-Paid plans are required (a disk needs one, and so does the database). Nothing here sleeps.
+Paid plans are required (a disk needs one, and so does the database). Nothing here sleeps. For a free
+demo stack with fewer features, see [Free plan](#free-plan-demo-or-trial).
 
 ## 1. Before you start
 
@@ -103,6 +104,38 @@ becomes the owner of a new organization.
   redeploy: the bootstrap resets the role's password on every run.
 - **Logs.** Render's log viewer. They are structured JSON with coordinates, references and credentials
   redacted. Set `TT_SENTRY_DSN` for error reports (also scrubbed).
+
+## Free plan (demo or trial)
+
+`render.free.yaml` runs the same app on Render's free instances. Use it to show the product, not for
+customers: free services sleep, the free database is deleted, and there are no backups.
+
+| | Paid (`render.yaml`) | Free (`render.free.yaml`) |
+|---|---|---|
+| Migrations | `preDeployCommand` | on every start of `tt-api` (free services have no pre-deploy step) |
+| Flood | exact point, from the disk | area average for every report (free services have no disk) |
+| Purge cron | nightly | none (free has no cron jobs; the database is gone before the 90-day retention) |
+| Database | 20 GB, kept | **1 GB, deleted 30 days after creation** (+14 days to upgrade it) |
+| Redis | persisted | 25 MB, emptied on restart (rate-limit counters reset) |
+| Sleep | never | after 15 idle minutes; the next request takes about a minute |
+
+Steps:
+
+1. Commit and push to GitHub. Deploys wait for CI to pass (`autoDeployTrigger: checksPass`).
+2. Run `uv run python scripts/render_secrets.py` and keep the output.
+3. Render dashboard, **New, Blueprint**, pick the repository and set **Blueprint Path** to
+   `render.free.yaml`. Fill in the `sync: false` variables as in step 2 above. Before the first
+   deploy you do not know the URLs yet: put `https://tt-api.onrender.com` and
+   `https://tt-dashboard.onrender.com`, then correct `TT_API_URL`, `TT_SITE_URL` and `TT_APP_BASE_URL`
+   once Render shows the real ones (it may add a suffix if the name is taken), and redeploy both.
+4. Check it: `python scripts/smoke.py https://<your tt-api URL>`.
+5. Publish scores as in step 5 above, but **one crop** (maize is about 270 MB; the database has 1 GB in
+   total) and without `--flood-stack`. Free databases accept outside connections once your IP is on the
+   access list.
+6. Sign up on the dashboard. SMTP is needed for the verification mail.
+
+Only one free database and one free Key Value can exist per Render workspace. To keep the data past
+30 days, change `tt-db` to a paid plan in the Render dashboard before it expires.
 
 ## Limits to know
 

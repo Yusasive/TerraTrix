@@ -371,3 +371,26 @@ async def test_list_shows_the_stored_composite_and_level(
     assert items[0]["composite_score"] == created["composite_score"]
     assert items[0]["risk_level"] == created["risk_level"]
     assert items[0]["composite_score"] is not None
+
+
+async def test_list_items_carry_every_hazard_score_and_confidence(
+    api: AsyncClient, owner: dict[str, str], published: str
+) -> None:
+    key = await _test_key(api, owner)
+    # Kano has drought only in this fixture's data version; the other hazards are not available.
+    full = (await _report(api, key)).json()["data"]
+    none = (
+        await _report(api, key, {"latitude": 9.0, "longitude": 7.5, "crop_type": "maize"})
+    ).json()["data"]
+    items = {
+        i["report_id"]: i for i in (await api.get("/api/v1/risk-reports", headers=_auth(key))).json()["data"]
+    }
+    for created in (full, none):
+        item = items[created["report_id"]]
+        blocks = created["breakdown"]
+        assert item["drought_score"] == blocks["drought_risk"]["score"]
+        assert item["flood_score"] == blocks["flood_risk"]["score"]
+        assert item["heat_score"] == blocks["heat_stress"]["score"]
+        assert item["dominant_hazard"] == created["risk_summary"]["dominant_hazard"]
+        confidence = created["risk_summary"]["confidence"]
+        assert item["confidence_level"] == (confidence["level"] if confidence else None)

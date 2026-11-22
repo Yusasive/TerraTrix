@@ -40,7 +40,7 @@ export function Logo({
           TerraTrix
         </span>
         {tagline ? (
-          <span className={cn("mt-1 text-[11px]", tone === "brand" ? "text-muted-foreground" : "text-sage")}>
+          <span className={cn("mt-1 text-[11px] whitespace-nowrap", tone === "brand" ? "text-muted-foreground" : "text-sage")}>
             Climate Risk Intelligence
           </span>
         ) : null}

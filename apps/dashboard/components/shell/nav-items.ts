@@ -30,6 +30,12 @@ export const SECONDARY_NAV: NavItem[] = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
+/** Sidebar sections. */
+export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
+  { label: "Workspace", items: PRIMARY_NAV },
+  { label: "Build and manage", items: SECONDARY_NAV },
+];
+
 /** Phone bottom bar (ADR 017); everything else sits behind "More". */
 export const MOBILE_TABS: NavItem[] = [
   { href: "/overview", label: "Home", icon: LayoutDashboard },
