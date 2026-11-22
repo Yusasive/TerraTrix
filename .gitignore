@@ -48,3 +48,6 @@ data/
 
 # Copied from node_modules on every dashboard build (apps/dashboard/scripts/copy-maplibre-worker.mjs)
 apps/dashboard/public/maplibre-gl-worker.mjs
+
+TerraTrix_PRD_TRD_v2.0.md
+TerraTrix_Architecture_and_Milestones.md

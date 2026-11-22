@@ -71,16 +71,18 @@ services:
         sync: false # RS256 private key (PEM): python scripts/render_secrets.py
       - key: TT_COORDS_KEYS
         sync: false # coordinate key ring: python scripts/render_secrets.py
+      # Mail goes through Mailjet. Free Render services block outbound ports 25, 465 and 587,
+      # so use Mailjet's port 2525 (STARTTLS, which the app uses on every port except 465).
       - key: TT_EMAIL_FROM
-        sync: false
+        sync: false # a sender address validated in Mailjet, e.g. "TerraTrix <no-reply@yourdomain.com>"
       - key: TT_SMTP_HOST
-        sync: false
+        value: in-v3.mailjet.com
       - key: TT_SMTP_PORT
-        value: "587"
+        value: "2525"
       - key: TT_SMTP_USER
-        sync: false
+        sync: false # Mailjet API key
       - key: TT_SMTP_PASSWORD
-        sync: false
+        sync: false # Mailjet secret key
 
   - type: web
     name: tt-dashboard

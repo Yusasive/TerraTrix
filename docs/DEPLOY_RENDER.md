@@ -132,7 +132,14 @@ Steps:
 5. Publish scores as in step 5 above, but **one crop** (maize is about 270 MB; the database has 1 GB in
    total) and without `--flood-stack`. Free databases accept outside connections once your IP is on the
    access list.
-6. Sign up on the dashboard. SMTP is needed for the verification mail.
+6. Sign up on the dashboard. The verification mail goes through Mailjet (below).
+
+**Mail on the free plan.** Free Render services block outbound ports 25, 465 and 587, so the usual SMTP
+ports fail silently. `render.free.yaml` uses Mailjet on port 2525, which is not blocked:
+`TT_SMTP_HOST=in-v3.mailjet.com`, `TT_SMTP_PORT=2525`, `TT_SMTP_USER` = Mailjet API key,
+`TT_SMTP_PASSWORD` = Mailjet secret key (both at app.mailjet.com/account/relay). `TT_EMAIL_FROM` must be a
+sender Mailjet has validated (app.mailjet.com/account/sender); validate the whole domain with SPF and DKIM
+so mail does not land in spam. On a paid instance port 587 works too.
 
 Only one free database and one free Key Value can exist per Render workspace. To keep the data past
 30 days, change `tt-db` to a paid plan in the Render dashboard before it expires.
