@@ -1,21 +1,35 @@
-import { MapPin } from "lucide-react";
 import type { Metadata } from "next";
 
-import { ComingSoon } from "@/components/shell/coming-soon";
+import { Explorer } from "@/components/explorer/explorer";
+import { PageHeader } from "@/components/shell/page-header";
+import { requireUser } from "@/lib/auth/session";
 
 export const metadata: Metadata = { title: "Risk explorer" };
 
-export default async function ExplorerPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
-  const { q } = await searchParams;
-  const query = (Array.isArray(q) ? q[0] : q)?.trim();
+// Read at request time (not build time), so the basemap can change without a rebuild.
+const DEFAULT_STYLE = "https://tiles.openfreemap.org/styles/liberty";
+
+const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.trim();
+
+export default async function ExplorerPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ lat?: string | string[]; lng?: string | string[] }>;
+}) {
+  await requireUser();
+  const { lat, lng } = await searchParams;
+  const latitude = first(lat);
+  const longitude = first(lng);
   return (
-    <ComingSoon
-      title="Risk explorer"
-      description="Click the map or enter coordinates to score a location for a crop."
-      icon={MapPin}
-      emptyTitle={query ? `Search for “${query}” is not available yet` : "The map is not available yet"}
-    >
-      Location search, the Nigeria map and click-to-score reports are being built next.
-    </ComingSoon>
+    <>
+      <PageHeader
+        title="Risk explorer"
+        description="Click the map or enter coordinates to score a location for a crop."
+      />
+      <Explorer
+        styleUrl={process.env.TT_MAP_STYLE_URL || DEFAULT_STYLE}
+        initial={latitude && longitude ? { latitude, longitude } : undefined}
+      />
+    </>
   );
 }

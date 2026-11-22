@@ -20,6 +20,7 @@ import json
 import logging
 import math
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,49 @@ class Prepared:
     rows: list[tuple[Any, ...]]
     qa: dict[str, Any] = field(default_factory=dict)
     correlations: Any = None  # CHIRPS-ERA5 seasonal correlation per cell, when computed
+
+
+@dataclass
+class Combo:
+    """One crop, planting bucket and history window of a data version."""
+
+    crop: Crop
+    bucket: PlantingBucket
+    window: int
+    prepared: Prepared
+
+    @property
+    def key(self) -> str:
+        return f"{self.crop.value}/{self.bucket.value}/{self.window}"
+
+
+@dataclass(frozen=True)
+class Inputs:
+    """The stage outputs that belong to one crop and planting bucket."""
+
+    rainfall: Path
+    heat: Path | None = None
+    agreement: Path | None = None
+
+
+_RAINFALL_FILE = re.compile(r"^(?P<stem>.+_\d+y)_rainfall\.nc$")
+
+
+def discover_inputs(directory: Path) -> list[Inputs]:
+    """Every `<crop>_<bucket>_<n>y_rainfall.nc` with its `_heat.nc` and `_agreement.nc` siblings."""
+    found = []
+    for rainfall in sorted(directory.glob("*_rainfall.nc")):
+        match = _RAINFALL_FILE.match(rainfall.name)
+        if match is None:
+            continue
+        stem = match["stem"]
+        heat, agreement = directory / f"{stem}_heat.nc", directory / f"{stem}_agreement.nc"
+        found.append(
+            Inputs(
+                rainfall, heat if heat.exists() else None, agreement if agreement.exists() else None
+            )
+        )
+    return found
 
 
 def _clean(x: float | None) -> float | None:
@@ -411,13 +455,12 @@ async def load(
     calendar_version: str,
     cells: pd.DataFrame,
     boundaries: Boundaries,
-    prepared: Prepared,
+    combos: Iterable[Combo],
     lineage: dict[str, Any],
-    crop: Crop,
-    bucket: PlantingBucket,
-    window: int,
     activate: bool = True,
 ) -> None:
+    """Publish a data version. `combos` is consumed lazily: each is prepared, checked and copied
+    one at a time, so memory holds one crop and bucket, not all of them."""
     conn = await asyncpg.connect(dsn)
     try:
         if await conn.fetchval("SELECT 1 FROM ref.data_versions WHERE version = $1", data_version):
@@ -489,39 +532,51 @@ async def load(
                 data_version,
                 cfg.model_version,
                 json.dumps(lineage),
-                json.dumps(prepared.qa),
-            )
-            await conn.executemany(
-                "INSERT INTO ref.percentile_tables "
-                "(data_version, indicator, crop_type, planting_bucket, hist_window, quantiles) "
-                "VALUES ($1, $2, $3, $4, $5, $6)",
-                [
-                    (data_version, code, crop.value, bucket.value, window, q)
-                    for code, q in prepared.quantiles.items()
-                ],
+                json.dumps({}),
             )
 
             partition = _partition(data_version)
             await conn.execute(
                 f"CREATE TABLE ref.{partition} (LIKE ref.cell_scores INCLUDING DEFAULTS INCLUDING CONSTRAINTS)"
             )
-            await conn.copy_records_to_table(
-                partition,
-                schema_name="ref",
-                columns=[
-                    "data_version",
-                    "cell_id",
-                    "crop_type",
-                    "planting_bucket",
-                    "hist_window",
-                    "model_version",
-                    "drought_score",
-                    "heat_score",
-                    "flood_cell_score",
-                    "indicators",
-                    "confidence_parts",
-                ],
-                records=prepared.rows,
+            qa_by_combo: dict[str, Any] = {}
+            for combo in combos:
+                await conn.executemany(
+                    "INSERT INTO ref.percentile_tables "
+                    "(data_version, indicator, crop_type, planting_bucket, hist_window, quantiles) "
+                    "VALUES ($1, $2, $3, $4, $5, $6)",
+                    [
+                        (data_version, code, combo.crop.value, combo.bucket.value, combo.window, q)
+                        for code, q in combo.prepared.quantiles.items()
+                    ],
+                )
+                await conn.copy_records_to_table(
+                    partition,
+                    schema_name="ref",
+                    columns=[
+                        "data_version",
+                        "cell_id",
+                        "crop_type",
+                        "planting_bucket",
+                        "hist_window",
+                        "model_version",
+                        "drought_score",
+                        "heat_score",
+                        "flood_cell_score",
+                        "indicators",
+                        "confidence_parts",
+                    ],
+                    records=combo.prepared.rows,
+                )
+                qa_by_combo[combo.key] = combo.prepared.qa
+                combo.prepared.rows.clear()  # free the memory before the next combo
+            if not qa_by_combo:
+                raise QAError("nothing to publish: no crop and bucket combinations")
+            await conn.execute(
+                "UPDATE ref.data_versions SET qa_report = $2, lineage = $3 WHERE version = $1",
+                data_version,
+                json.dumps({"combos": qa_by_combo}),
+                json.dumps({**lineage, "combos": sorted(qa_by_combo)}),
             )
             await conn.execute(
                 f"ALTER TABLE ref.cell_scores ATTACH PARTITION ref.{partition} FOR VALUES IN ('{data_version}')"
@@ -529,8 +584,8 @@ async def load(
 
             # Smoke check before switching: every cell is served.
             served = await conn.fetchval(
-                "SELECT count(*) FROM ref.grid_cells g JOIN ref.cell_scores s ON s.cell_id = g.cell_id "
-                "WHERE s.data_version = $1",
+                "SELECT count(DISTINCT s.cell_id) FROM ref.grid_cells g "
+                "JOIN ref.cell_scores s ON s.cell_id = g.cell_id WHERE s.data_version = $1",
                 data_version,
             )
             if served != len(cells):
@@ -559,14 +614,32 @@ def dsn_default() -> str:
 
 
 __all__ = [
+    "Combo",
+    "Inputs",
     "Prepared",
     "QAError",
     "check",
+    "discover_inputs",
     "load",
     "prepare",
     "previous_quantiles",
+    "previous_quantiles_for",
     "reference_check",
 ]
+
+
+Key = tuple[Crop, PlantingBucket, int]
+
+
+async def previous_quantiles_for(
+    dsn: str, keys: Iterable[Key]
+) -> dict[Key, dict[str, list[float]] | None]:
+    """Previous-version quantile tables for several crop, bucket and window combinations.
+
+    Fetched before publishing starts: `load` consumes its combos inside a running event loop,
+    so the combos themselves must not start another one.
+    """
+    return {key: await previous_quantiles(dsn, *key) for key in keys}
 
 
 async def previous_quantiles(

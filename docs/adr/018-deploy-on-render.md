@@ -44,6 +44,6 @@ AWS-specific pieces are replaced:
   a redeploy has a short gap. Acceptable for staging and the pilot; to scale out, move the flood stack to
   an object store and drop the disk.
 - **Database size.** Every crop and planting bucket adds a full set of `cell_scores` rows (about 200,000
-  each). Size the database disk for the crops that are published.
+  rows, measured at 270 MB each; about 5 GB for all 19 combinations). The 20 GB disk covers them.
 - No cross-region backups beyond what Render's managed Postgres provides (point-in-time recovery on
   paid plans). Check the plan's retention against the 35 days in ARCHITECTURE §20.

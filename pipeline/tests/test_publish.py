@@ -131,13 +131,14 @@ def _prepare(
     flood: CellFlood | None = None,
     heat: xr.Dataset | None = None,
     agreement: xr.Dataset | None = None,
+    crop: Crop = Crop.MAIZE,
 ) -> publish.Prepared:
     return publish.prepare(
         cells,
         _rainfall(),
         CFG,
         data_version=data_version,
-        crop=Crop.MAIZE,
+        crop=crop,
         bucket=PlantingBucket.MAIN,
         window=30,
         flood=flood,
@@ -235,7 +236,11 @@ def test_load_publishes_and_activates() -> None:
         checksums={},
     )
     version = f"test-{uuid.uuid4().hex[:8]}"
-    prepared = _prepare(cells, version, _flood(cells))
+    # Two crops in one version: the second crop's rows must not disturb the first's.
+    combos = [
+        publish.Combo(Crop.MAIZE, PlantingBucket.MAIN, 30, _prepare(cells, version, _flood(cells))),
+        publish.Combo(Crop.RICE, PlantingBucket.MAIN, 30, _prepare(cells, version, crop=Crop.RICE)),
+    ]
 
     async def run() -> None:
         kwargs = dict(
@@ -243,11 +248,8 @@ def test_load_publishes_and_activates() -> None:
             calendar_version="1.0",
             cells=cells,
             boundaries=boundaries,
-            prepared=prepared,
+            combos=combos,
             lineage={"hazards": ["drought", "flood"]},
-            crop=Crop.MAIZE,
-            bucket=PlantingBucket.MAIN,
-            window=30,
         )
         await publish.load(DSN, data_version=version, **kwargs)  # type: ignore[arg-type]
         conn = await asyncpg.connect(DSN)
@@ -261,13 +263,34 @@ def test_load_publishes_and_activates() -> None:
                 await conn.fetchval(
                     "SELECT count(*) FROM ref.cell_scores WHERE data_version=$1", version
                 )
-                == 5
+                == 10  # 5 cells x 2 crops
             )
+            per_crop = await conn.fetch(
+                "SELECT crop_type, count(*) n FROM ref.cell_scores WHERE data_version=$1 "
+                "GROUP BY crop_type ORDER BY crop_type",
+                version,
+            )
+            assert [(r["crop_type"], r["n"]) for r in per_crop] == [("maize", 5), ("rice", 5)]
+            tables = await conn.fetch(
+                "SELECT crop_type, count(*) n FROM ref.percentile_tables WHERE data_version=$1 "
+                "AND indicator='CDD_MAX' GROUP BY crop_type ORDER BY crop_type",
+                version,
+            )
+            assert [(r["crop_type"], r["n"]) for r in tables] == [("maize", 1), ("rice", 1)]
             q = await conn.fetchval(
-                "SELECT quantiles FROM ref.percentile_tables WHERE data_version=$1 AND indicator='CDD_MAX'",
+                "SELECT quantiles FROM ref.percentile_tables WHERE data_version=$1 "
+                "AND indicator='CDD_MAX' AND crop_type='maize'",
                 version,
             )
             assert len(q) == 101
+            recorded = await conn.fetchrow(
+                "SELECT lineage, qa_report FROM ref.data_versions WHERE version=$1", version
+            )
+            assert json.loads(recorded["lineage"])["combos"] == ["maize/MAIN/30", "rice/MAIN/30"]
+            assert set(json.loads(recorded["qa_report"])["combos"]) == {
+                "maize/MAIN/30",
+                "rice/MAIN/30",
+            }
             hand = await conn.fetchval(
                 "SELECT quantiles FROM ref.percentile_tables WHERE data_version=$1 AND indicator='HAND'",
                 version,
@@ -279,7 +302,7 @@ def test_load_publishes_and_activates() -> None:
                     "AND flood_cell_score IS NOT NULL",
                     version,
                 )
-                == 5
+                == 5  # flood was given to the maize combo only
             )
             partition = await conn.fetchval(
                 "SELECT count(*) FROM pg_inherits WHERE inhparent = 'ref.cell_scores'::regclass "
@@ -406,3 +429,50 @@ def test_no_agreement_data_means_no_gate_and_no_field() -> None:
     assert "source_agreement" not in json.loads(prepared.rows[0][10])
     results = publish.check(prepared, set(cells.cell_id), **_RUN)
     assert all(r.name != "source_agreement" for r in results)
+
+
+def test_discover_inputs_pairs_each_crop_with_its_own_heat_and_agreement(tmp_path: Path) -> None:
+    for name in (
+        "maize_MAIN_30y_rainfall.nc",
+        "maize_MAIN_30y_heat.nc",
+        "maize_MAIN_30y_agreement.nc",
+        "rice_MAIN_30y_rainfall.nc",
+        "rice_MAIN_30y_heat.nc",  # no agreement file for rice
+        "cassava_SECOND_30y_rainfall.nc",  # neither
+        "maize_MAIN_30y_rainfall_summary.txt",
+        "notes_rainfall.nc",  # not a stage output
+    ):
+        (tmp_path / name).write_bytes(b"x")
+    found = {i.rainfall.name: i for i in publish.discover_inputs(tmp_path)}
+    assert set(found) == {
+        "maize_MAIN_30y_rainfall.nc",
+        "rice_MAIN_30y_rainfall.nc",
+        "cassava_SECOND_30y_rainfall.nc",
+    }
+    maize = found["maize_MAIN_30y_rainfall.nc"]
+    assert maize.heat is not None
+    assert maize.heat.name == "maize_MAIN_30y_heat.nc"
+    assert maize.agreement is not None
+    rice = found["rice_MAIN_30y_rainfall.nc"]
+    assert rice.heat is not None
+    assert rice.agreement is None
+    cassava = found["cassava_SECOND_30y_rainfall.nc"]
+    assert (cassava.heat, cassava.agreement) == (None, None)
+
+
+def test_previous_quantiles_for_looks_up_every_combination_in_one_call() -> None:
+    """Called before `load` starts: the combos it feeds must not need an event loop of their own."""
+    if not asyncio.run(_reachable()):
+        if os.environ.get("CI"):
+            pytest.fail("test database not reachable")
+        pytest.skip("test database not reachable (run docker compose up)")
+    _migrate()
+    keys = [
+        (Crop.MAIZE, PlantingBucket.MAIN, 30),
+        (Crop.RICE, PlantingBucket.MAIN, 30),
+        (Crop.YAM, PlantingBucket.LATE, 30),
+    ]
+    found = asyncio.run(publish.previous_quantiles_for(DSN, keys))
+    assert set(found) == set(keys)
+    for tables in found.values():
+        assert tables is None or all(len(q) == 101 for q in tables.values())

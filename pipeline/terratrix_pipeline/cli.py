@@ -24,66 +24,99 @@ def _years(value: str) -> range:
 
 
 def run_publish(args: argparse.Namespace) -> None:
+    from collections.abc import Iterator
+
     import pandas as pd
     import xarray as xr
 
     from terratrix_scoring import Crop, PlantingBucket, load_config
 
+    log = logging.getLogger(__name__)
     cfg = load_config(args.model)
     cells = pd.read_csv(args.cells)
     bounds = boundaries.load(args.boundaries)
+    cell_ids = set(cells["cell_id"])
+
+    if args.rainfall is not None:  # one crop and bucket, spelled out
+        inputs = [publish.Inputs(args.rainfall, args.heat, args.agreement)]
+    else:
+        inputs = publish.discover_inputs(args.indicators)
+    if not inputs:
+        raise SystemExit(f"no *_rainfall.nc files in {args.indicators}")
+
     flood = None
-    if args.flood_stack is not None:
+    if args.flood_stack is not None:  # sampled once, shared by every crop and bucket
         flood = flood_cells.cell_flood(args.flood_stack, cells["cell_id"].tolist())
-    heat = xr.load_dataset(args.heat, engine="h5netcdf") if args.heat is not None else None
-    agree = (
-        xr.load_dataset(args.agreement, engine="h5netcdf") if args.agreement is not None else None
-    )
-    with xr.open_dataset(args.rainfall, engine="h5netcdf") as rain:
-        crop, bucket = Crop(rain.attrs["crop"]), PlantingBucket(rain.attrs["bucket"])
-        window = int(rain.sizes.get("year", 30))
-        prepared = publish.prepare(
-            cells,
-            rain,
-            cfg,
-            data_version=args.data_version,
-            crop=crop,
-            bucket=bucket,
-            window=window,
-            flood=flood,
-            heat=heat,
-            agreement=agree,
-        )
-        rain_attrs = dict(rain.attrs)
-    previous = asyncio.run(publish.previous_quantiles(args.dsn, crop, bucket, window))
-    publish.check(
-        prepared,
-        set(cells["cell_id"]),
-        previous_quantiles=previous,
-        method_change=args.method_change,
-        crop=crop,
-        bucket=bucket,
-        window=window,
-    )
-    prepared.qa["reference"] = publish.reference_check(prepared, cells, args.reference, cfg)
+
+    # Which crop, bucket and window each input is, and what the active version held for it.
+    # Looked up now: the combos below run inside publish.load's event loop.
+    keys: dict[Path, tuple[Crop, PlantingBucket, int]] = {}
+    for spec in inputs:
+        with xr.open_dataset(spec.rainfall, engine="h5netcdf") as rain:
+            keys[spec.rainfall] = (
+                Crop(rain.attrs["crop"]),
+                PlantingBucket(rain.attrs["bucket"]),
+                int(rain.sizes.get("year", 30)),
+            )
+    previous_all = asyncio.run(publish.previous_quantiles_for(args.dsn, set(keys.values())))
+
+    summary: list[dict[str, object]] = []
+
+    def combos() -> Iterator[publish.Combo]:
+        for spec in inputs:
+            heat = xr.load_dataset(spec.heat, engine="h5netcdf") if spec.heat else None
+            agree = xr.load_dataset(spec.agreement, engine="h5netcdf") if spec.agreement else None
+            with xr.open_dataset(spec.rainfall, engine="h5netcdf") as rain:
+                crop, bucket = Crop(rain.attrs["crop"]), PlantingBucket(rain.attrs["bucket"])
+                window = int(rain.sizes.get("year", 30))
+                prepared = publish.prepare(
+                    cells,
+                    rain,
+                    cfg,
+                    data_version=args.data_version,
+                    crop=crop,
+                    bucket=bucket,
+                    window=window,
+                    flood=flood,
+                    heat=heat,
+                    agreement=agree,
+                )
+            previous = previous_all[(crop, bucket, window)]
+            publish.check(
+                prepared,
+                cell_ids,
+                previous_quantiles=previous,
+                method_change=args.method_change,
+                crop=crop,
+                bucket=bucket,
+                window=window,
+            )
+            if (crop, bucket, window) == (Crop.MAIZE, PlantingBucket.MAIN, 30):
+                prepared.qa["reference"] = publish.reference_check(
+                    prepared, cells, args.reference, cfg
+                )
+            summary.append(
+                {
+                    "combo": f"{crop.value}/{bucket.value}/{window}",
+                    "hazards": ["drought"]
+                    + (["flood"] if flood is not None else [])
+                    + (["heat"] if heat is not None else []),
+                    "source_agreement": agree is not None,
+                    "years": rain.attrs.get("years"),
+                }
+            )
+            log.info("prepared %s", summary[-1]["combo"])
+            yield publish.Combo(crop, bucket, window, prepared)
+
     lineage = {
-        "hazards": [
-            "drought",
-            *(["flood"] if flood is not None else []),
-            *(["heat"] if heat is not None else []),
-        ],
         **(
             {"flood": {"stack": args.flood_stack.name, "indicators_missing": ["INUND_FREQ"]}}
             if flood is not None
             else {}
         ),
-        "rainfall": {"source": rain_attrs.get("source"), "years": rain_attrs.get("years")},
         "aez": "rainfall LGP v1.0 (provisional, methodology R15)",
         "boundaries": {"source": boundaries.SOURCE, "sha256": bounds.checksums},
         "normalization_population": "all land cells (cropland mask pending, M1-A2)",
-        "crop": crop.value,
-        "bucket": bucket.value,
-        "hist_window": window,
     }
     asyncio.run(
         publish.load(
@@ -93,17 +126,12 @@ def run_publish(args: argparse.Namespace) -> None:
             calendar_version=args.calendar,
             cells=cells,
             boundaries=bounds,
-            prepared=prepared,
+            combos=combos(),
             lineage=lineage,
-            crop=crop,
-            bucket=bucket,
-            window=window,
             activate=not args.no_activate,
         )
     )
-    logging.getLogger(__name__).info(
-        "published %s: %s", args.data_version, json.dumps(prepared.qa)[:400]
-    )
+    log.info("published %s: %s", args.data_version, json.dumps(summary)[:600])
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -219,7 +247,20 @@ def main(argv: list[str] | None = None) -> None:
 
     p = sub.add_parser("publish", help="Normalize, fan out and publish a data version to Postgres")
     p.add_argument("--data-version", required=True, help="e.g. 2026.10-dev1 (immutable)")
-    p.add_argument("--rainfall", type=Path, required=True, help="compute-rainfall output (.nc)")
+    p.add_argument(
+        "--indicators",
+        type=Path,
+        default=Path("data/derived/indicators"),
+        help="publish every crop and bucket found here: <crop>_<bucket>_<n>y_rainfall.nc with "
+        "its _heat.nc and _agreement.nc",
+    )
+    p.add_argument(
+        "--rainfall",
+        type=Path,
+        default=None,
+        help="publish only this crop and bucket (compute-rainfall output); then pass "
+        "--heat and --agreement for it",
+    )
     p.add_argument("--cells", type=Path, default=Path("data/derived/cells/cells_res7.csv.gz"))
     p.add_argument("--boundaries", type=Path, default=Path("data/raw/boundaries"))
     p.add_argument(

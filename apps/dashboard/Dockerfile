@@ -21,6 +21,8 @@ WORKDIR /srv
 # The standalone tree mirrors the workspace layout, so the server sits under apps/dashboard.
 COPY --from=build --chown=app:app /srv/apps/dashboard/.next/standalone ./
 COPY --from=build --chown=app:app /srv/apps/dashboard/.next/static ./apps/dashboard/.next/static
+# Static files served as-is (the MapLibre worker, copied there by the build).
+COPY --from=build --chown=app:app /srv/apps/dashboard/public ./apps/dashboard/public
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \

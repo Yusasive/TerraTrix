@@ -69,12 +69,13 @@ The pipeline runs on your machine and writes the reference tables and scores to 
 
    ```
    uv run tt-pipeline publish --data-version 2026.12 \
-     --rainfall data/derived/indicators/maize_MAIN_30y_rainfall.nc \
-     --heat data/derived/indicators/maize_MAIN_30y_heat.nc \
-     --agreement data/derived/indicators/maize_MAIN_30y_agreement.nc \
+     --indicators data/derived/indicators \
      --flood-stack data/derived/cog/flood_stack_30m.tif \
      --dsn "postgresql://tt_publisher:<password>@<external-host>/terratrix?sslmode=require"
    ```
+   `--indicators` publishes every crop and bucket found there (`<crop>_<bucket>_30y_rainfall.nc`, with its
+   `_heat.nc` and `_agreement.nc` when they exist) as one data version. Run the stages first:
+   `compute-rainfall`, `compute-heat` and `compute-agreement` for each crop and bucket.
 3. Remove your IP from the access list.
 
 ## 6. Domains
@@ -105,7 +106,7 @@ becomes the owner of a new organization.
 
 - **One API instance** while it has a disk, with a short gap on each redeploy. To scale out, move the
   flood stack to an object store and remove the disk.
-- **Database size.** Each published crop and planting bucket adds about 200,000 `cell_scores` rows.
-  Grow the disk (`diskSizeGB`) before publishing many.
+- **Database size.** Each published crop and planting bucket adds about 200,000 `cell_scores` rows (measured: 270 MB each,
+  1.6 GB for six crops, about 5 GB for all 19 combinations). The 20 GB disk covers all of them.
 - **Region.** Frankfurt. Personal data leaves Nigeria: see ADR 018.
 - **Not on Render yet:** batch jobs, PDFs and webhooks need background workers (M2, M3).

@@ -45,3 +45,6 @@ data/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Copied from node_modules on every dashboard build (apps/dashboard/scripts/copy-maplibre-worker.mjs)
+apps/dashboard/public/maplibre-gl-worker.mjs
