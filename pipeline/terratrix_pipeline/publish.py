@@ -27,6 +27,7 @@ from typing import Any
 
 import asyncpg
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 import shapely
 import xarray as xr
@@ -160,20 +161,25 @@ def prepare(
     flood: CellFlood | None = None,
     heat: xr.Dataset | None = None,
     agreement: xr.Dataset | None = None,
+    population: npt.NDArray[np.bool_] | None = None,
 ) -> Prepared:
     pixels = cells["chirps_px"].to_numpy()
+    # Cells that set the national scale (cropland). Everything is still scored against it.
+    keep = np.ones(len(cells), dtype=bool) if population is None else population
+    if keep.shape != (len(cells),) or not keep.any():
+        raise ValueError("the population must mark at least one of the cells")
     flat = {
         code: rainfall[code].values.ravel()
         for code in (*RAINFALL_INDICATORS, *TREND_P.values(), "ONSET_FOUND_SHARE")
     }
 
     # 1. Quantiles over the population: each cell counts once.
-    quantiles = {code: quantiles_of(flat[code][pixels]) for code in RAINFALL_INDICATORS}
+    quantiles = {code: quantiles_of(flat[code][pixels[keep]]) for code in RAINFALL_INDICATORS}
     flood_by_cell: dict[str, dict[str, float | None]] = {}
     if flood is not None:
         # 30 m samples, every cell equally weighted: the same distribution point scores use.
         for code in FLOOD_INDICATORS:
-            quantiles[code] = quantiles_of(flood.samples[code])
+            quantiles[code] = quantiles_of(flood.samples[code][keep[flood.sample_cells[code]]])
         flood_by_cell = {
             str(r["cell_id"]): {code: _clean(r[code]) for code in FLOOD_INDICATORS}
             for _, r in flood.cells.iterrows()
@@ -214,7 +220,7 @@ def prepare(
         era5 = cells["era5_px"].to_numpy()
         hflat = {code: heat[code].values.ravel() for code in (*HEAT_INDICATORS, HEAT_TREND_P)}
         for code in HEAT_INDICATORS:
-            quantiles[code] = quantiles_of(hflat[code][era5])
+            quantiles[code] = quantiles_of(hflat[code][era5[keep]])
         heat_used = np.unique(era5)
         hpct = {
             code: percentiles_from_quantiles(
@@ -334,6 +340,7 @@ def prepare(
     scores = np.array([r[6] for r in rows])
     qa = {
         "cells": len(cells),
+        "population_cells": int(keep.sum()),
         "scored_cells": len(rows),
         "unscored_cells": missing,
         "drought_score": {
@@ -463,6 +470,8 @@ async def load(
     one at a time, so memory holds one crop and bucket, not all of them."""
     conn = await asyncpg.connect(dsn)
     try:
+        if "cropland_fraction" not in cells:
+            cells = cells.assign(cropland_fraction=np.nan)
         if await conn.fetchval("SELECT 1 FROM ref.data_versions WHERE version = $1", data_version):
             raise QAError(f"data version {data_version} already exists; versions are immutable")
 
@@ -494,7 +503,8 @@ async def load(
             )
             await conn.execute(
                 "CREATE TEMP TABLE cells_in (cell_id text, lat float8, lon float8, wkt text, state text, "
-                "lga text, aez text, chirps_px int, era5_px int, is_border bool, is_lga_split bool) ON COMMIT DROP"
+                "lga text, aez text, chirps_px int, era5_px int, is_border bool, is_lga_split bool, "
+                "cropland_fraction float8) ON COMMIT DROP"
             )
             await conn.copy_records_to_table(
                 "cells_in",
@@ -511,21 +521,27 @@ async def load(
                         "era5_px",
                         "is_border",
                         "is_lga_split",
+                        "cropland_fraction",
                     ]
-                ].itertuples(index=False, name=None),
+                ]
+                .astype({"cropland_fraction": "object"})
+                .where(lambda frame: frame.notna(), None)  # NaN would be stored as a number
+                .itertuples(index=False, name=None),
             )
             await conn.execute("""
                 INSERT INTO ref.grid_cells (cell_id, centroid, boundary, state, lga, aez,
-                                            chirps_px, era5_px, is_border, is_lga_split)
+                                            chirps_px, era5_px, is_border, is_lga_split,
+                                            cropland_fraction)
                 SELECT cell_id, ST_SetSRID(ST_MakePoint(lon, lat), 4326)::geography,
                        ST_GeogFromText('SRID=4326;' || wkt), state, lga, aez,
-                       chirps_px, era5_px, is_border, is_lga_split
+                       chirps_px, era5_px, is_border, is_lga_split, cropland_fraction
                 FROM cells_in
                 ON CONFLICT (cell_id) DO UPDATE SET
                     centroid = EXCLUDED.centroid, boundary = EXCLUDED.boundary, state = EXCLUDED.state,
                     lga = EXCLUDED.lga, aez = EXCLUDED.aez, chirps_px = EXCLUDED.chirps_px,
                     era5_px = EXCLUDED.era5_px, is_border = EXCLUDED.is_border,
-                    is_lga_split = EXCLUDED.is_lga_split""")
+                    is_lga_split = EXCLUDED.is_lga_split,
+                    cropland_fraction = EXCLUDED.cropland_fraction""")
 
             await conn.execute(
                 "INSERT INTO ref.data_versions (version, model_version, lineage, qa_report) VALUES ($1, $2, $3, $4)",

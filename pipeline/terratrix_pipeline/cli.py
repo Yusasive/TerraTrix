@@ -10,8 +10,16 @@ import os
 from pathlib import Path
 
 from terratrix_pipeline import publish
-from terratrix_pipeline.compute import agreement, flood, flood_cells, flood_stack, heat, rainfall
-from terratrix_pipeline.ingest import boundaries, chirps, era5land, era5precip, terrain
+from terratrix_pipeline.compute import (
+    agreement,
+    cropland,
+    flood,
+    flood_cells,
+    flood_stack,
+    heat,
+    rainfall,
+)
+from terratrix_pipeline.ingest import boundaries, chirps, era5land, era5precip, terrain, worldcover
 from terratrix_pipeline.prepare import aez
 from terratrix_pipeline.prepare import cells as cells_stage
 from terratrix_pipeline.regions import NIGERIA, BBox
@@ -35,6 +43,13 @@ def run_publish(args: argparse.Namespace) -> None:
     cfg = load_config(args.model)
     cells = pd.read_csv(args.cells)
     bounds = boundaries.load(args.boundaries)
+    population = None
+    if args.cropland is not None:
+        crop = pd.read_csv(args.cropland)
+        cells = cells.merge(crop, on="cell_id", how="left", validate="one_to_one")
+        if cells["cropland_fraction"].isna().any():
+            raise SystemExit("the cropland file does not cover every cell: re-run compute-cropland")
+        population = (cells["cropland_fraction"] >= cropland.MIN_CROPLAND_FRACTION).to_numpy()
     cell_ids = set(cells["cell_id"])
 
     if args.rainfall is not None:  # one crop and bucket, spelled out
@@ -80,6 +95,7 @@ def run_publish(args: argparse.Namespace) -> None:
                     flood=flood,
                     heat=heat,
                     agreement=agree,
+                    population=population,
                 )
             previous = previous_all[(crop, bucket, window)]
             publish.check(
@@ -116,7 +132,12 @@ def run_publish(args: argparse.Namespace) -> None:
         ),
         "aez": "rainfall LGP v1.0 (provisional, methodology R15)",
         "boundaries": {"source": boundaries.SOURCE, "sha256": bounds.checksums},
-        "normalization_population": "all land cells (cropland mask pending, M1-A2)",
+        "normalization_population": (
+            f"cells with cropland_fraction >= {cropland.MIN_CROPLAND_FRACTION} "
+            f"({int(population.sum())} of {len(cells)})"
+            if population is not None
+            else "all land cells (no cropland file given)"
+        ),
     }
     asyncio.run(
         publish.load(
@@ -194,6 +215,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--aez", type=Path, default=Path("data/derived/aez/aez_v1.0.nc"))
     p.add_argument("--out", type=Path, default=Path("data/derived/indicators"))
     p.add_argument("--calendar", default="1.0")
+
+    p = sub.add_parser("ingest-worldcover", help="Download ESA WorldCover 10 m tiles for Nigeria")
+    p.add_argument("--out", type=Path, default=Path("data/raw/worldcover"))
+
+    p = sub.add_parser(
+        "compute-cropland", help="Cropland fraction of every H3 cell from WorldCover (M1-A2)"
+    )
+    p.add_argument("--worldcover", type=Path, default=Path("data/raw/worldcover"))
+    p.add_argument("--cells", type=Path, default=Path("data/derived/cells/cells_res7.csv.gz"))
+    p.add_argument("--out", type=Path, default=Path("data/derived/cells/cropland_res7.csv.gz"))
 
     p = sub.add_parser("build-aez", help="Agro-ecological zone map from CHIRPS rainfall")
     p.add_argument("--chirps", type=Path, default=Path("data/raw/chirps"))
@@ -281,6 +312,13 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="compute-agreement output (.nc); stores CHIRPS-ERA5 agreement for confidence",
     )
+    p.add_argument(
+        "--cropland",
+        type=Path,
+        default=None,
+        help="compute-cropland output: only cells with at least 5%% cropland set the percentile "
+        "scale (all cells are still scored)",
+    )
     p.add_argument("--model", default="1.0")
     p.add_argument("--calendar", default="1.0")
     p.add_argument("--dsn", default=os.environ.get("TT_PUBLISH_DSN", publish.dsn_default()))
@@ -357,6 +395,23 @@ def main(argv: list[str] | None = None) -> None:
             args.crop,
             args.bucket,
             args.years,
+        )
+    elif args.command == "ingest-worldcover":
+        worldcover.download(NIGERIA, args.out)
+    elif args.command == "compute-cropland":
+        import pandas as pd
+
+        ids = pd.read_csv(args.cells)["cell_id"].tolist()
+        frame = cropland.cropland_fractions(sorted(args.worldcover.glob("*_Map.tif")), ids)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        frame.to_csv(args.out, index=False)
+        share = float((frame["cropland_fraction"] >= cropland.MIN_CROPLAND_FRACTION).mean())
+        logging.getLogger(__name__).info(
+            "cropland: %d cells, %.1f%% with at least %.0f%% cropland -> %s",
+            len(frame),
+            100 * share,
+            100 * cropland.MIN_CROPLAND_FRACTION,
+            args.out,
         )
     elif args.command == "build-flood-stack":
         flood_stack.assemble(sorted(args.tiles.glob("flood_*.tif")), args.out)

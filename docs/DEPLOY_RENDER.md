@@ -71,11 +71,13 @@ The pipeline runs on your machine and writes the reference tables and scores to 
    uv run tt-pipeline publish --data-version 2026.12 \
      --indicators data/derived/indicators \
      --flood-stack data/derived/cog/flood_stack_30m.tif \
+     --cropland data/derived/cells/cropland_res7.csv.gz \
      --dsn "postgresql://tt_publisher:<password>@<external-host>/terratrix?sslmode=require"
    ```
    `--indicators` publishes every crop and bucket found there (`<crop>_<bucket>_30y_rainfall.nc`, with its
    `_heat.nc` and `_agreement.nc` when they exist) as one data version. Run the stages first:
-   `compute-rainfall`, `compute-heat` and `compute-agreement` for each crop and bucket.
+   `compute-rainfall`, `compute-heat` and `compute-agreement` for each crop and bucket, and `compute-cropland`
+   once (it needs `ingest-worldcover`).
 3. Remove your IP from the access list.
 
 ## 6. Domains

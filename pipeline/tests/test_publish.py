@@ -122,7 +122,9 @@ def _flood(cells: pd.DataFrame) -> CellFlood:
         ),
     }
     assert len(frame) == n
-    return CellFlood(cells=frame, samples=samples)
+    # The first n samples are the cells' own values, in cell order; the random ones belong to cell 0.
+    owners = np.concatenate([np.arange(n), np.zeros(400, dtype=np.int64)])
+    return CellFlood(cells=frame, samples=samples, sample_cells={k: owners for k in samples})
 
 
 def _prepare(
@@ -132,6 +134,7 @@ def _prepare(
     heat: xr.Dataset | None = None,
     agreement: xr.Dataset | None = None,
     crop: Crop = Crop.MAIZE,
+    population: np.ndarray | None = None,  # type: ignore[type-arg]
 ) -> publish.Prepared:
     return publish.prepare(
         cells,
@@ -144,6 +147,7 @@ def _prepare(
         flood=flood,
         heat=heat,
         agreement=agreement,
+        population=population,
     )
 
 
@@ -229,6 +233,7 @@ def test_load_publishes_and_activates() -> None:
     _migrate()
 
     cells = _cells()
+    cells["cropland_fraction"] = [0.8, 0.5, 0.02, 0.0, 0.35]
     boundaries = Boundaries(
         country=shapely.box(7.9, 6.9, 8.2, 12.1),
         states=[Area("S", None, shapely.box(7.9, 6.9, 8.2, 12.1))],
@@ -283,6 +288,12 @@ def test_load_publishes_and_activates() -> None:
                 version,
             )
             assert len(q) == 101
+            stored = await conn.fetch(
+                "SELECT cell_id, cropland_fraction FROM ref.grid_cells WHERE cell_id = ANY($1)",
+                list(cells["cell_id"]),
+            )
+            by_cell = {r["cell_id"]: r["cropland_fraction"] for r in stored}
+            assert [round(by_cell[c], 2) for c in cells["cell_id"]] == [0.8, 0.5, 0.02, 0.0, 0.35]
             recorded = await conn.fetchrow(
                 "SELECT lineage, qa_report FROM ref.data_versions WHERE version=$1", version
             )
@@ -476,3 +487,33 @@ def test_previous_quantiles_for_looks_up_every_combination_in_one_call() -> None
     assert set(found) == set(keys)
     for tables in found.values():
         assert tables is None or all(len(q) == 101 for q in tables.values())
+
+
+def test_population_sets_the_scale_but_every_cell_is_still_scored() -> None:
+    cells = _cells()  # 3 north cells (dry, hot pixel) and 2 south cells (wet)
+    everyone = _prepare(cells, heat=_heat(), flood=_flood(cells))
+    # Only the two south cells count towards the national scale: say the north is desert.
+    south_only = np.array([False, False, False, True, True])
+    scaled = _prepare(cells, heat=_heat(), flood=_flood(cells), population=south_only)
+
+    assert len(scaled.rows) == len(cells)  # nothing is dropped
+    assert scaled.qa["population_cells"] == 2
+    assert everyone.qa["population_cells"] == 5
+    for code in (
+        "RAIN_SEASON",
+        "HEAT_DAYS",
+        "HAND",
+    ):  # rainfall, heat and flood all follow the mask
+        assert scaled.quantiles[code] != everyone.quantiles[code]
+    # Ranked against wet, cool south-only farmland, the dry hot north looks worse than before.
+    north_before = {r[1]: r for r in everyone.rows}[cells.cell_id[0]]
+    north_after = {r[1]: r for r in scaled.rows}[cells.cell_id[0]]
+    assert north_after[6] >= north_before[6]  # drought score
+
+
+def test_a_population_must_select_something() -> None:
+    cells = _cells()
+    with pytest.raises(ValueError, match="at least one"):
+        _prepare(cells, population=np.zeros(len(cells), dtype=bool))
+    with pytest.raises(ValueError, match="at least one"):
+        _prepare(cells, population=np.ones(3, dtype=bool))  # wrong length

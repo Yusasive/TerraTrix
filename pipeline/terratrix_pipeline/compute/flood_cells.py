@@ -39,6 +39,8 @@ class CellFlood:
 
     cells: pd.DataFrame  # cell_id, HAND, DIST_RIVER, GSW_OCC_500M (NaN = no valid sample), n_valid
     samples: dict[str, npt.NDArray[np.float64]]  # pooled valid samples per indicator
+    # Index (into `cells`) of the cell each pooled sample belongs to, so a population can be chosen.
+    sample_cells: dict[str, npt.NDArray[np.int64]]
 
 
 def sample_points(cell_ids: list[str]) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.float64]]:
@@ -89,6 +91,7 @@ def cell_flood(cog: Path, cell_ids: list[str]) -> CellFlood:
     raw = read_stack(cog, coords[:, 0], coords[:, 1])
     cells = pd.DataFrame({"cell_id": cell_ids})
     samples: dict[str, npt.NDArray[np.float64]] = {}
+    sample_cells: dict[str, npt.NDArray[np.int64]] = {}
     n_valid = np.zeros(len(cell_ids), dtype=np.int64)
     for name in FLOOD_INDICATORS:
         col = raw[:, _BAND[name]]
@@ -99,7 +102,8 @@ def cell_flood(cog: Path, cell_ids: list[str]) -> CellFlood:
         with np.errstate(invalid="ignore", divide="ignore"):
             cells[name] = np.where(count > 0, total / count, np.nan)
         samples[name] = values[valid]
+        sample_cells[name] = owners[valid]
         if name == "HAND":
             n_valid = count
     cells["n_valid"] = n_valid.astype(int)
-    return CellFlood(cells=cells, samples=samples)
+    return CellFlood(cells=cells, samples=samples, sample_cells=sample_cells)
