@@ -110,6 +110,8 @@ services:
         value: 0.0.0.0
       - key: TT_API_URL
         sync: false # public URL of tt-api, e.g. https://tt-api.onrender.com
+      - key: TT_SITE_URL
+        sync: false # public URL of this dashboard; makes link-preview image URLs absolute
 
   # Deletes exact coordinates whose retention period has passed (01:00 Nigerian time).
   - type: cron

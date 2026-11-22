@@ -78,6 +78,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except Next internals and static files.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico|txt|mjs)$).*)"],
+  // Everything except Next internals, static files, and the public icon / link-preview images
+  // (crawlers must be able to fetch those without a session).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|apple-icon|opengraph-image|twitter-image|.*\\.(?:png|jpg|jpeg|svg|webp|ico|txt|mjs)$).*)"],
 };

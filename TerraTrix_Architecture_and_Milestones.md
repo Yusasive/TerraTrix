@@ -1839,7 +1839,7 @@ A single-location risk report works end to end in **staging**, for any point in 
 | M1-A3 | Copernicus DEM GLO-30 mosaic, hydro-conditioned; HAND, distance to river (Strahler ≥ 4), GSW 500 m occurrence | ✅ Done (31 Oct 2026): all of Nigeria, 138 land blocks (5 open-sea blocks skipped), 1 km² channel head, 0.25° block buffer; major rivers checked (HAND 0 and an order-4+ channel within 0–210 m on the Niger and Benue; Kaduna, Sokoto and Hadejia within 0.7 to 1.7 km, coordinates approximate); blocks aligned to the pixel-centred GLO-30 grid (a half-pixel offset in the first run was found and fixed). Known limitation: DIST_RIVER is computed per block, so seams can disagree where a block sees fewer order-4 rivers; across seams the flood sub-score moves 0.15 points on average, 4.7 at the 99th percentile and 14.9 at most, concentrated in the south-west coastal blocks (N05 E004). Fix before v1.1: HydroBASINS tiles or a wider buffer |
 | M1-A4 | **Flood stack COG v1** (bands 1 to 4, band 5 nodata until Sentinel-1) | ✅ Done (31 Oct 2026): `tt-pipeline build-flood-stack` → `flood_stack_30m.tif`, 46,800 × 39,600, 6 bands, pixel-interleaved ZSTD, 512 px tiles, 7 overviews, 4.9 GB; bands 5 and 6 empty until Sentinel-1; all bands uint16 (ADR-005 note); decodes with `terratrix_scoring.decode_pixel`; the API reads it at the exact point (M1-C4). To do: upload to S3 with the AWS stack (M1-E1) |
 | M1-A5 | Fan-out to `cell_scores`, percentile tables, publish to staging Postgres via the publish protocol (ARCHITECTURE §8.9) as data_version `2026.12` | 🟡 Partial (31 Oct 2026): publish protocol built and run locally (`2026.10-dev2`: drought and flood for maize MAIN, all 192,813 cells, QA gates passed); flood cell scores from 49 samples per cell of the flood stack, flood percentile tables published; median flood score 40, highest in the Niger Delta states, Jigawa, Borno and Anambra, lowest in the uplands. To do: heat (M1-A1), cropland mask for the normalization population, other crops and buckets, the staging run Update 22 Nov: `publish` now takes a directory (`--indicators`) and publishes every crop and bucket in one data version, streaming one combination at a time; MAIN for all six crops built and published locally in 2.5 minutes (1.6 GB, about 270 MB per combination); the other buckets (EARLY, LATE, SECOND, 13 more combinations) are not computed yet. |
-| M1-A6 | Pipeline runs as a Step Functions state machine in the pipeline account | ⬜ Not started |
+| M1-A6 | Pipeline runs as a Step Functions state machine in the pipeline account | ➖ Superseded (22 Nov 2026, ADR 018): AWS-only. The pipeline runs from the command line (`tt-pipeline`, `scripts/climate_stages.sh`) and publishes to the Render database. Revisit scheduling only if runs become frequent |
 | M1-A7 | Sentinel-1 change detection validated on a pilot tile (Lokoja confluence, 2022 season) | ⬜ Not started |
 
 **B. Methodology**
@@ -1884,14 +1884,14 @@ A single-location risk report works end to end in **staging**, for any point in 
 
 ### 31.3 Exit criteria
 
-- [ ] For each of the 50 reference locations and all 6 crops, staging returns a valid report that matches the OpenAPI schema.
-- [ ] Reference locations land in expected bands (QA gate passes) and 2022 flood-affected LGAs score materially higher on flood.
-- [ ] k6 smoke at 20 req/s for 10 minutes: p95 < 500 ms, error rate < 0.1%.
-- [ ] Out-of-coverage (e.g. Cotonou, Lake Chad open water) returns `422 location_out_of_coverage`; border farms within 1 km are accepted.
-- [ ] Tenant isolation suite passes for every route.
-- [ ] No coordinate appears in any log line, trace attribute or Sentry event (automated grep test on a staging soak).
-- [ ] Re-requesting a report by ID returns a byte-identical payload.
-- [ ] Demo: map click in the dashboard produces a report in under 1 s.
+- [ ] For each of the 50 reference locations and all 6 crops, staging returns a valid report that matches the OpenAPI schema. (Open: needs a deployed staging, the verified reference rows, and all six crops published.)
+- [ ] Reference locations land in expected bands (QA gate passes) and 2022 flood-affected LGAs score materially higher on flood. (Open: the 50 rows are still draft, and the list of 2022 flood-affected LGAs is not in the repo.)
+- [ ] k6 smoke at 20 req/s for 10 minutes: p95 < 500 ms, error rate < 0.1%. (Open: `scripts/loadtest.py` did 1,200 reports at 20 req/s for 60 s on one local container, p95 28 ms, no errors; the 10-minute run against staging is pending.)
+- [x] Out-of-coverage (e.g. Cotonou, Lake Chad open water) returns `422 location_out_of_coverage`; border farms within 1 km are accepted. (Met 22 Nov 2026, run against the real published data: Cotonou, open sea and a point 15 km over the Niger border all return 422; two cells 0.8 km outside the border return 201; Lake Chad open water returns 422 because Nigeria's boundary excludes the lake. Caveat: a water body inside the boundary, such as a reservoir, is still scored.)
+- [x] Tenant isolation suite passes for every route. (Met 22 Nov 2026: forced Row-Level Security on every tenant table is tested directly, and `test_every_tenant_route_is_isolated_between_organizations` walks every tenant-scoped route from a second organization: single report 404, report list and reference filter empty, key list empty, key revoke refused. In CI.)
+- [ ] No coordinate appears in any log line, trace attribute or Sentry event (automated grep test on a staging soak). (Open: met locally by automated tests, including the error paths, and the Sentry scrubber is tested; the staging soak is pending.)
+- [x] Re-requesting a report by ID returns a byte-identical payload. (Met 22 Nov 2026: automated test compares the raw bytes of two GETs.)
+- [x] Demo: map click in the dashboard produces a report in under 1 s. (Met 22 Nov 2026 in a real browser against the API with real data: 140 to 240 ms warm, about 650 ms for the first report after a restart. Re-check on staging.)
 
 ### 31.4 Risks and fallback
 
@@ -2222,10 +2222,10 @@ Every PRD functional and compliance requirement mapped to its delivery milestone
 
 ### 41.1 M0 gate
 
-- [ ] Reviewer feedback resolved or logged
-- [ ] `v1.0.yaml` and calendars tagged `rc1`
-- [ ] Planting buckets and historical windows agreed (ARCHITECTURE C2, C3)
-- [ ] Crop list confirmed with ≥ 2 MFIs
+- [x] Reviewer feedback resolved or logged
+- [x] `v1.0.yaml` and calendars tagged `rc1`
+- [x] Planting buckets and historical windows agreed (ARCHITECTURE C2, C3)
+- [ ] Crop list confirmed with ≥ 2 MFIs (Open: six crops kept provisionally; MFI confirmation outstanding.)
 
 ### 41.2 M1 gate
 

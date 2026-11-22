@@ -71,3 +71,77 @@ async def test_no_coordinate_or_reference_reaches_any_log_line(
     # The coordinates are also not in the rounded form that is stored: only 3 decimals leave the DB.
     assert "12.000" not in logged
     assert "8.520" not in logged
+
+
+async def _second_owner(api: AsyncClient, outbox: Any) -> dict[str, str]:
+    """A verified owner of a different organization."""
+    import re
+    from urllib.parse import unquote
+
+    body = {
+        "email": "owner@second.example",
+        "password": "a long enough passphrase",
+        "name": "Owner Two",
+        "organization_name": "Second MFB",
+        "organization_type": "mfb",
+    }
+    assert (await api.post("/api/v1/auth/signup", json=body)).status_code == 202
+    token = unquote(re.search(r"\?token=(\S+)", outbox.sent[-1].body).group(1))  # type: ignore[union-attr]
+    assert (await api.post("/api/v1/auth/verify-email", json={"token": token})).status_code == 204
+    session = (
+        await api.post(
+            "/api/v1/auth/login", json={"email": body["email"], "password": body["password"]}
+        )
+    ).json()
+    return {
+        "access_token": session["access_token"],
+        "org_id": session["organization"]["organization_id"],
+    }
+
+
+async def test_every_tenant_route_is_isolated_between_organizations(
+    api: AsyncClient, owner: dict[str, str], published: str, outbox: Any
+) -> None:
+    """Organization A owns a report and a key; organization B can reach none of it, on any route."""
+    key_a = await _key(api, owner)
+    report_id = (await api.post("/api/v1/risk-report", json=BODY, headers=_auth(key_a))).json()[
+        "data"
+    ]["report_id"]
+    keys_a = (await api.get("/api/v1/api-keys", headers=_auth(owner["access_token"]))).json()[
+        "data"
+    ]
+    key_id = keys_a[0]["id"]
+
+    other = await _second_owner(api, outbox)
+    b = _auth(other["access_token"])
+
+    # GET /risk-report/{id}: not found, not forbidden: B cannot even learn it exists.
+    assert (await api.get(f"/api/v1/risk-report/{report_id}", headers=b)).status_code == 404
+    # GET /risk-reports: B's list is empty and carries none of A's data.
+    listed = await api.get("/api/v1/risk-reports", headers=b)
+    assert listed.status_code == 200
+    assert listed.json()["data"] == []
+    assert report_id not in listed.text
+    # Filtering by A's client reference finds nothing either.
+    by_ref = await api.get(f"/api/v1/risk-reports?client_reference={REFERENCE}", headers=b)
+    assert by_ref.json()["data"] == []
+    # GET /api-keys: B sees none of A's keys; DELETE /api-keys/{id}: A's key survives.
+    assert (await api.get("/api/v1/api-keys", headers=b)).json()["data"] == []
+    assert (await api.delete(f"/api/v1/api-keys/{key_id}", headers=b)).status_code in {403, 404}
+    still = await api.get("/api/v1/api-keys", headers=_auth(owner["access_token"]))
+    assert [k["id"] for k in still.json()["data"]] == [key_id]
+    assert still.json()["data"][0]["revoked_at"] is None
+    # A's API key keeps working for A, and B's token is not A's: /me names B's organization.
+    assert (
+        await api.get(f"/api/v1/risk-report/{report_id}", headers=_auth(key_a))
+    ).status_code == 200
+    me = (await api.get("/api/v1/me", headers=b)).json()
+    assert me["organization"]["organization_id"] == other["org_id"] != owner["org_id"]
+    # And B's own reports are B's: A cannot see them.
+    key_b = (await api.post("/api/v1/api-keys", json={"label": "b"}, headers=b)).json()["key"]
+    b_report = (await api.post("/api/v1/risk-report", json=BODY, headers=_auth(key_b))).json()[
+        "data"
+    ]
+    assert (
+        await api.get(f"/api/v1/risk-report/{b_report['report_id']}", headers=_auth(key_a))
+    ).status_code == 404
