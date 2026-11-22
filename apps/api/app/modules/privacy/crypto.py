@@ -5,13 +5,15 @@ The data key is wrapped by a key provider and stored next to the ciphertext. The
 encryption context {org_id, report_id, purpose} is bound as associated data, so a
 ciphertext cannot be moved to another report or organization.
 
-Key providers: a local master key (development and tests) and, when deployed, AWS KMS.
-A deployed environment refuses to start without KMS rather than store weakly protected data.
+Key providers: a static local master key (development and tests only) and a versioned key
+ring from a secret environment variable (deployed). A deployed environment refuses to start
+without a ring rather than store weakly protected data.
 
-KMS wraps each report's data key with one `Encrypt` call carrying the same encryption
-context. Decision C11 proposed the Encryption SDK's data-key cache, but that cache is keyed
-by context and ours includes the report id, so it could never hit; the per-report call costs
-about 10 to 30 ms in region and 3 US cents per 10,000 reports, which is accepted.
+The key ring wraps each report's data key with AES-256-GCM under the newest key and records
+which key did it inside the wrapped value, so keys can be rotated: add a new key at the end of
+the ring and every new report uses it, while old reports still open with the key that wrapped
+them. The ring lives in the platform's secret store, so anyone who can read the service's
+environment can read it: exact coordinates are therefore also purged after the retention period.
 """
 
 from __future__ import annotations
@@ -60,56 +62,63 @@ class LocalKeyProvider:
         return AESGCM(self.master_key).decrypt(wrapped[:NONCE], wrapped[NONCE:], context)
 
 
-class KmsClient(Protocol):
-    """The two boto3 KMS calls used (boto3 clients are untyped)."""
+KEY_ID_MAX = 32
 
-    def encrypt(self, **kwargs: object) -> dict[str, bytes]: ...
 
-    def decrypt(self, **kwargs: object) -> dict[str, bytes]: ...
+def parse_key_ring(spec: str) -> list[tuple[str, bytes]]:
+    """`v1:<64 hex>,v2:<64 hex>` -> [(id, key)]. The last entry is the active key."""
+    ring: list[tuple[str, bytes]] = []
+    for entry in (e.strip() for e in spec.split(",") if e.strip()):
+        key_id, _, hex_key = entry.partition(":")
+        if not key_id or not hex_key or len(key_id.encode()) > KEY_ID_MAX:
+            raise ValueError("key ring entries look like <id>:<64 hex characters>")
+        try:
+            key = bytes.fromhex(hex_key)
+        except ValueError as exc:
+            raise ValueError(f"key {key_id!r} is not hexadecimal") from exc
+        if len(key) != 32:
+            raise ValueError(f"key {key_id!r} must be 32 bytes (64 hex characters)")
+        if key == bytes(32):
+            raise ValueError(f"key {key_id!r} is all zeros: generate a random key")
+        if any(key_id == known for known, _ in ring):
+            raise ValueError(f"key id {key_id!r} appears twice")
+        ring.append((key_id, key))
+    if not ring:
+        raise ValueError("the key ring is empty")
+    return ring
 
 
 @dataclass(frozen=True)
-class KmsKeyProvider:
-    """Wraps data keys with a customer-managed KMS key, binding the encryption context.
+class KeyRingProvider:
+    """Wraps data keys under the newest ring key; unwraps with whichever key wrapped them.
 
-    `key_id` is the key ARN, which doubles as the stored `key_ref`, so rows say which key
-    wrapped them and a later key can be introduced without breaking old reports.
+    The wrapped value is `len(id) | id | nonce | ciphertext`, so it names its own key.
     """
 
-    key_id: str
-    client: KmsClient
+    ring: tuple[tuple[str, bytes], ...]
+
+    @classmethod
+    def from_spec(cls, spec: str) -> KeyRingProvider:
+        return cls(tuple(parse_key_ring(spec)))
 
     @property
     def key_ref(self) -> str:
-        return self.key_id
-
-    @staticmethod
-    def _encryption_context(context: bytes) -> dict[str, str]:
-        parsed = json.loads(context)
-        return {str(k): str(v) for k, v in parsed.items()}
+        return f"ring:{self.ring[-1][0]}"
 
     def wrap(self, data_key: bytes, context: bytes) -> bytes:
-        response = self.client.encrypt(
-            KeyId=self.key_id,
-            Plaintext=data_key,
-            EncryptionContext=self._encryption_context(context),
-        )
-        return bytes(response["CiphertextBlob"])
+        key_id, key = self.ring[-1]
+        nonce = os.urandom(NONCE)
+        name = key_id.encode()
+        return bytes([len(name)]) + name + nonce + AESGCM(key).encrypt(nonce, data_key, context)
 
     def unwrap(self, wrapped: bytes, context: bytes) -> bytes:
-        response = self.client.decrypt(
-            KeyId=self.key_id,
-            CiphertextBlob=wrapped,
-            EncryptionContext=self._encryption_context(context),
-        )
-        return bytes(response["Plaintext"])
-
-
-def kms_provider(key_id: str, region: str | None = None) -> KmsKeyProvider:
-    """A provider on a real boto3 client (credentials come from the task role)."""
-    import boto3  # imported lazily: only deployed environments need it
-
-    return KmsKeyProvider(key_id=key_id, client=boto3.client("kms", region_name=region))
+        length = wrapped[0]
+        name = wrapped[1 : 1 + length].decode()
+        keys = dict(self.ring)
+        if name not in keys:
+            raise KeyError(f"coordinates were wrapped with key {name!r}, which is not in the ring")
+        body = wrapped[1 + length :]
+        return AESGCM(keys[name]).decrypt(body[:NONCE], body[NONCE:], context)
 
 
 @dataclass(frozen=True)

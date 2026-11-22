@@ -1284,7 +1284,7 @@ After purge, the dashboard and PDF show the H3 cell centroid labelled "approxima
 
 ### 18.3 Envelope encryption
 
-- ~~AWS Encryption SDK with a caching cryptographic materials manager (C11)~~ **Changed (16 Nov 2026):** each report has its own data key, wrapped by one KMS `Encrypt` call that carries the encryption context `{org_id, report_id, purpose: "coords"}`. The SDK's cache is keyed by encryption context, and ours contains the report id, so it could never hit. Cost: one in-region KMS call per report (about 10 to 30 ms, about 3 US cents per 10,000 reports). `KmsKeyProvider` in `app.modules.privacy.crypto`; the API refuses to start in a deployed environment without `TT_COORDS_KMS_KEY_ID`.
+- ~~AWS Encryption SDK with a caching cryptographic materials manager (C11)~~ **Changed (22 Nov 2026, ADR 018):** the platform is Render, which has no KMS. Each report has its own data key, wrapped (AES-256-GCM, bound to `{org_id, report_id, purpose: "coords"}`) by a versioned key ring held in the secret environment variable `TT_COORDS_KEYS`; the wrapped value names its key so keys rotate. The ring is readable from the service environment, a lower bar than KMS. The API refuses to start in a deployed environment without it.
 - Decryption is only performed for users with `risk_manager`+ on the report detail page, and for PDF rendering at 3-decimal precision. Every decryption for display writes an audit log entry.
 
 ### 18.4 PII detection
@@ -1308,6 +1308,8 @@ Violations return `422 pii_detected` with the field or row, **without echoing th
 ---
 
 ## 19. Infrastructure and Deployment Topology
+
+> **Superseded for serving (22 Nov 2026, [ADR 018](adr/018-deploy-on-render.md)):** the stack runs on Render (`render.yaml`, `docs/DEPLOY_RENDER.md`), not AWS. The AWS topology below is kept as the reference for what the platform choice replaced.
 
 ### 19.1 Production topology (af-south-1)
 

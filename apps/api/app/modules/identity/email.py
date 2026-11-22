@@ -1,15 +1,19 @@
 """Transactional email for sign-up and password reset.
 
-Amazon SES is the production sender (ARCHITECTURE §4). Local runs print messages to the
-console and tests collect them in memory; a deployed environment refuses to start without
-a sender. Messages carry single-use tokens, so they are never logged by the SES sender.
+SMTP is the production sender, so any provider works (Resend, Postmark, Brevo, SendGrid,
+Mailgun...). Local runs print messages to the console and tests collect them in memory; a
+deployed environment refuses to start without a sender. Messages carry single-use tokens, so
+the SMTP sender never logs them.
 """
 
 from __future__ import annotations
 
 import asyncio
+import smtplib
+import ssl
 import sys
 from dataclasses import dataclass, field
+from email.message import EmailMessage
 from typing import Protocol
 
 
@@ -35,48 +39,39 @@ class ConsoleEmailSender:
         )
 
 
-class SesClient(Protocol):
-    """The one boto3 SES v2 call used (boto3 clients are untyped)."""
-
-    def send_email(self, **kwargs: object) -> dict[str, object]: ...
-
-
 @dataclass(frozen=True)
-class SesEmailSender:
-    """Amazon SES v2. `from_address` must be a verified identity (a domain or an address)."""
+class SmtpEmailSender:
+    """Sends through an SMTP relay. Port 587 uses STARTTLS, 465 implicit TLS."""
 
+    host: str
+    port: int
     from_address: str
-    client: SesClient
-    configuration_set: str | None = None
+    username: str | None = None
+    password: str | None = None
+    timeout: float = 15.0
 
     def _send_sync(self, message: Email) -> None:
-        params: dict[str, object] = {
-            "FromEmailAddress": self.from_address,
-            "Destination": {"ToAddresses": [message.to]},
-            "Content": {
-                "Simple": {
-                    "Subject": {"Data": message.subject, "Charset": "UTF-8"},
-                    "Body": {"Text": {"Data": message.body, "Charset": "UTF-8"}},
-                }
-            },
-        }
-        if self.configuration_set:
-            params["ConfigurationSetName"] = self.configuration_set
-        self.client.send_email(**params)
+        mail = EmailMessage()
+        mail["From"] = self.from_address
+        mail["To"] = message.to
+        mail["Subject"] = message.subject
+        mail.set_content(message.body)
+        context = ssl.create_default_context()
+        if self.port == 465:
+            server: smtplib.SMTP = smtplib.SMTP_SSL(
+                self.host, self.port, timeout=self.timeout, context=context
+            )
+        else:
+            server = smtplib.SMTP(self.host, self.port, timeout=self.timeout)
+        with server:
+            if self.port != 465:
+                server.starttls(context=context)
+            if self.username:
+                server.login(self.username, self.password or "")
+            server.send_message(mail)
 
     async def send(self, message: Email) -> None:
         await asyncio.to_thread(self._send_sync, message)
-
-
-def ses_sender(
-    from_address: str, region: str | None = None, configuration_set: str | None = None
-) -> SesEmailSender:
-    """A sender on a real boto3 client (credentials come from the task role)."""
-    import boto3  # imported lazily: only deployed environments need it
-
-    return SesEmailSender(
-        from_address, boto3.client("sesv2", region_name=region), configuration_set
-    )
 
 
 @dataclass

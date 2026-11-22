@@ -48,7 +48,7 @@ plugins = ["pydantic.mypy"]
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]
-module = ["rasterio.*", "boto3.*", "botocore.*", "cdsapi.*", "h3.*", "shapely.*", "pandas.*", "asyncpg.*"]  # ship without type hints
+module = ["rasterio.*", "cdsapi.*", "h3.*", "shapely.*", "pandas.*", "asyncpg.*"]  # ship without type hints
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -66,4 +66,4 @@ include_external_packages = true
 name = "Scoring core is pure: no dependency on the API"
 type = "forbidden"
 source_modules = ["terratrix_scoring"]
-forbidden_modules = ["app", "fastapi", "sqlalchemy", "redis", "boto3", "httpx"]
+forbidden_modules = ["app", "fastapi", "sqlalchemy", "redis", "httpx"]

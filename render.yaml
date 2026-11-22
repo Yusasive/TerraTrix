@@ -1,0 +1,130 @@
+# TerraTrix on Render: https://render.com/docs/blueprint-spec
+# Setup steps, secrets and the first deploy: docs/DEPLOY_RENDER.md
+#
+# Render has no African region; Frankfurt is the nearest to Nigeria. Moving data out of Nigeria
+# needs a documented transfer basis (PRD Q-T6), which is the same question as eu-west-1 had.
+
+databases:
+  - name: tt-db
+    databaseName: terratrix
+    user: terratrix
+    region: frankfurt
+    plan: basic-1gb
+    diskSizeGB: 20
+    postgresMajorVersion: "16"
+    # Internal access only. To publish data from your laptop add your IP here, publish, then remove it.
+    ipAllowList: []
+
+envVarGroups:
+  # Values shared by the API, the purge job and the database bootstrap, generated once.
+  - name: tt-shared
+    envVars:
+      - key: TT_ENV
+        value: staging
+      - key: TT_DB_NAME
+        value: terratrix
+      - key: TT_DB_PORT
+        value: "5432"
+      - key: TT_DB_APP_PASSWORD
+        generateValue: true
+      - key: TT_DB_PUBLISHER_PASSWORD
+        generateValue: true
+
+services:
+  - type: keyvalue
+    name: tt-redis
+    region: frankfurt
+    plan: starter
+    # Every key has a TTL, so evict least recently used keys that have one.
+    maxmemoryPolicy: volatile-lru
+    ipAllowList: []
+
+  - type: web
+    name: tt-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    region: frankfurt
+    plan: standard
+    healthCheckPath: /api/v1/health
+    # Creates the database roles and extensions, then migrates, before the new version takes traffic.
+    preDeployCommand: python -m app.bootstrap && alembic upgrade head
+    autoDeployTrigger: checksPass
+    # The flood stack (about 5 GB) lives on a disk. A service with a disk runs one instance
+    # and redeploys with a short gap; without the file, flood falls back to the cell average.
+    disk:
+      name: tt-data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - fromGroup: tt-shared
+      - key: TT_DB_HOST
+        fromDatabase:
+          name: tt-db
+          property: host
+      - key: TT_MIGRATOR_DATABASE_URL
+        fromDatabase:
+          name: tt-db
+          property: connectionString
+      - key: TT_REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tt-redis
+          property: connectionString
+      - key: TT_FLOOD_STACK_PATH
+        value: /data/flood_stack_30m.tif
+      - key: TT_APP_BASE_URL
+        sync: false # https://<your dashboard URL>, used in emailed links
+      - key: TT_LIVE_API_HOSTS
+        sync: false # JSON list, e.g. ["api.example.com"]; leave empty until domains exist
+      - key: TT_SANDBOX_API_HOSTS
+        sync: false # e.g. ["sandbox.api.example.com"]
+      - key: TT_JWT_PRIVATE_KEY
+        sync: false # RS256 private key (PEM): python scripts/render_secrets.py
+      - key: TT_COORDS_KEYS
+        sync: false # coordinate key ring: python scripts/render_secrets.py
+      - key: TT_EMAIL_FROM
+        sync: false
+      - key: TT_SMTP_HOST
+        sync: false
+      - key: TT_SMTP_PORT
+        value: "587"
+      - key: TT_SMTP_USER
+        sync: false
+      - key: TT_SMTP_PASSWORD
+        sync: false
+      - key: TT_SENTRY_DSN
+        sync: false # optional
+
+  - type: web
+    name: tt-dashboard
+    runtime: docker
+    dockerfilePath: ./apps/dashboard/Dockerfile
+    dockerContext: .
+    region: frankfurt
+    plan: starter
+    healthCheckPath: /login
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: HOSTNAME
+        value: 0.0.0.0
+      - key: TT_API_URL
+        sync: false # public URL of tt-api, e.g. https://tt-api.onrender.com
+
+  # Deletes exact coordinates whose retention period has passed (01:00 Nigerian time).
+  - type: cron
+    name: tt-purge
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    region: frankfurt
+    plan: starter
+    schedule: "0 0 * * *"
+    dockerCommand: python -m app.maintenance purge
+    autoDeployTrigger: checksPass
+    envVars:
+      - fromGroup: tt-shared
+      - key: TT_DB_HOST
+        fromDatabase:
+          name: tt-db
+          property: host

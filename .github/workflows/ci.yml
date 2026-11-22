@@ -118,7 +118,7 @@ jobs:
     name: Container images
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # The API image runs for real against Postgres and Redis, the way ECS will run it.
+    # The API image runs for real against Postgres and Redis, the way Render will run it.
     services:
       postgres:
         image: postgis/postgis:16-3.4
@@ -152,21 +152,23 @@ jobs:
             terratrix/risk-api:ci alembic upgrade head
       - name: Boot the API image as a deployed environment and smoke-test it
         run: |
-          # TT_ENV=staging switches on the deployed-environment guards (a signing key, KMS,
-          # a mail sender), so a missing system library or setting fails here, not in ECS.
+          # TT_ENV=staging switches on the deployed-environment guards (a signing key, a coordinate key ring,
+          # a mail sender), so a missing system library or setting fails here, not on Render.
+          # PORT=10000 is what Render sets.
           docker run -d --name api --network host \
             -e TT_ENV=staging \
             -e TT_DATABASE_URL=postgresql+asyncpg://tt_app:tt_app@localhost:5432/terratrix \
             -e TT_REDIS_URL=redis://localhost:6379/0 \
             -e "TT_JWT_PRIVATE_KEY=$(openssl genrsa 2048 2>/dev/null)" \
-            -e TT_COORDS_KMS_KEY_ID=arn:aws:kms:af-south-1:111122223333:key/11111111-2222-3333-4444-555555555555 \
-            -e TT_EMAIL_FROM=no-reply@ci.invalid \
-            -e AWS_DEFAULT_REGION=af-south-1 \
+            -e "TT_COORDS_KEYS=v1:$(openssl rand -hex 32)" \
+            -e TT_EMAIL_FROM=no-reply@ci.example \
+            -e TT_SMTP_HOST=smtp.ci.example \
+            -e PORT=10000 \
             terratrix/risk-api:ci
-          python3 scripts/smoke.py http://localhost:8000 --wait 90 || { docker logs api; exit 1; }
+          python3 scripts/smoke.py http://localhost:10000 --wait 90 || { docker logs api; exit 1; }
       - name: Boot the dashboard image
         run: |
-          docker run -d --name dashboard --network host -e TT_API_URL=http://localhost:8000 terratrix/dashboard:ci
+          docker run -d --name dashboard --network host -e TT_API_URL=http://localhost:10000 terratrix/dashboard:ci
           for i in $(seq 1 30); do
             [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/login)" = "200" ] && exit 0
             sleep 1
