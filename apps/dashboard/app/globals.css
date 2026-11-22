@@ -26,7 +26,6 @@
 
 @theme inline {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-prose: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -81,6 +80,8 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    font-optical-sizing: auto;
+    text-rendering: optimizeLegibility;
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;

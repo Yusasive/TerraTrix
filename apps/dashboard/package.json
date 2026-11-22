@@ -8,7 +8,8 @@
     "start": "next start --port 3000",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "check": "pnpm typecheck && pnpm lint"
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
+    "test": "node --test \"lib/**/*.test.ts\""
   },
   "dependencies": {
     "class-variance-authority": "0.7.1",

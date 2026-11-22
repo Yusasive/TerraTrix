@@ -34,7 +34,8 @@ await page.fill('input[name="email"]', email);
 await page.fill('input[name="organization_name"]', "Browser Test MFB");
 await page.fill('input[name="password"]', password);
 await page.click('button[type="submit"]');
-await page.waitForTimeout(1500);
+// Password hashing is slow on purpose: wait for the confirmation screen, not a fixed time.
+await page.waitForSelector("text=Check your email", { timeout: 30000 });
 const logs = execSync(`docker logs ${API_CONTAINER} 2>&1`, { encoding: "utf8", maxBuffer: 1e8 });
 const tokens = [...logs.matchAll(/verify-email\?token=([^\s]+)/g)];
 if (!tokens.length) throw new Error("no verification link in the API log");

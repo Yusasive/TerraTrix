@@ -10,6 +10,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { apiRequest, type Problem } from "@/lib/api/server";
+import { collect, emailError, friendlyFieldError, newPasswordError, requiredError } from "@/lib/auth/validation";
 import {
   clearedCookies,
   REFRESH_COOKIE,
@@ -31,10 +32,12 @@ const field = (form: FormData, name: string) => String(form.get(name) ?? "").tri
 function fromProblem(problem: Problem, values: Record<string, string>): FormState {
   const fieldErrors: Record<string, string> = {};
   for (const e of problem.errors ?? []) {
-    if (e.field) fieldErrors[e.field] = e.message;
+    if (e.field) fieldErrors[e.field] = friendlyFieldError(e.message);
   }
+  if (problem.error_code !== "validation_error") return { error: problem.detail, fieldErrors, values };
+  // The fields explain themselves; a banner is only needed if the API gave no field to point at.
   return {
-    error: problem.error_code === "validation_error" ? "Check the highlighted fields." : problem.detail,
+    error: Object.keys(fieldErrors).length > 0 ? undefined : "Check what you entered and try again.",
     fieldErrors,
     values,
   };
@@ -47,8 +50,14 @@ async function storeSession(tokens: SessionTokens) {
 
 export async function login(_: FormState, form: FormData): Promise<FormState> {
   const values = { email: field(form, "email") };
+  const password = String(form.get("password") ?? "");
+  const fieldErrors = collect([
+    ["email", emailError(values.email)],
+    ["password", requiredError(password, "Enter your password.")],
+  ]);
+  if (fieldErrors) return { fieldErrors, values };
   const result = await apiRequest<SessionTokens>("/api/v1/auth/login", {
-    body: { email: values.email, password: String(form.get("password") ?? "") },
+    body: { email: values.email, password },
   });
   if (!result.ok) return fromProblem(result.problem, values);
   await storeSession(result.data);
@@ -62,9 +71,15 @@ export async function signup(_: FormState, form: FormData): Promise<FormState> {
     organization_name: field(form, "organization_name"),
     organization_type: field(form, "organization_type"),
   };
-  const result = await apiRequest("/api/v1/auth/signup", {
-    body: { ...values, password: String(form.get("password") ?? "") },
-  });
+  const password = String(form.get("password") ?? "");
+  const fieldErrors = collect([
+    ["name", requiredError(values.name, "Enter your name.")],
+    ["email", emailError(values.email)],
+    ["organization_name", requiredError(values.organization_name, "Enter your organization's name.")],
+    ["password", newPasswordError(password)],
+  ]);
+  if (fieldErrors) return { fieldErrors, values };
+  const result = await apiRequest("/api/v1/auth/signup", { body: { ...values, password } });
   if (!result.ok) return fromProblem(result.problem, values);
   return { ok: true, message: values.email, values };
 }
@@ -77,6 +92,8 @@ export async function verifyEmail(_: FormState, form: FormData): Promise<FormSta
 
 export async function requestPasswordReset(_: FormState, form: FormData): Promise<FormState> {
   const values = { email: field(form, "email") };
+  const fieldErrors = collect([["email", emailError(values.email)]]);
+  if (fieldErrors) return { fieldErrors, values };
   const result = await apiRequest("/api/v1/auth/password-reset/request", { body: values });
   if (!result.ok && result.problem.error_code !== "rate_limited") {
     return fromProblem(result.problem, values);
@@ -86,9 +103,12 @@ export async function requestPasswordReset(_: FormState, form: FormData): Promis
 
 export async function resetPassword(_: FormState, form: FormData): Promise<FormState> {
   const password = String(form.get("password") ?? "");
-  if (password !== String(form.get("confirm") ?? "")) {
-    return { fieldErrors: { confirm: "The passwords do not match." } };
-  }
+  const confirm = String(form.get("confirm") ?? "");
+  const fieldErrors = collect([
+    ["password", newPasswordError(password)],
+    ["confirm", !confirm ? "Enter the new password again." : confirm !== password ? "The passwords do not match." : undefined],
+  ]);
+  if (fieldErrors) return { fieldErrors };
   const result = await apiRequest("/api/v1/auth/password-reset/confirm", {
     body: { token: field(form, "token"), password },
   });

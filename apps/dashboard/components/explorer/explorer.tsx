@@ -10,6 +10,7 @@ import { ReportSummary } from "@/components/reports/report-summary";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { CROPS, cropLabel } from "@/lib/crops";
 import { formatDate, placeName } from "@/lib/format";
 
@@ -91,19 +92,13 @@ export function Explorer({ styleUrl, initial }: { styleUrl: string; initial?: { 
                 <label htmlFor="crop" className="text-sm font-medium">
                   Crop
                 </label>
-                <select
-                  id="crop"
-                  name="crop"
-                  value={crop}
-                  onChange={(e) => setCrop(e.target.value)}
-                  className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:border-ring focus-visible:outline-none"
-                >
+                <Select id="crop" name="crop" value={crop} onChange={(e) => setCrop(e.target.value)}>
                   {CROPS.map((c) => (
                     <option key={c.value} value={c.value}>
                       {c.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               {state.error ? (
                 <p role="alert" className="text-sm text-risk-extreme-fg">
