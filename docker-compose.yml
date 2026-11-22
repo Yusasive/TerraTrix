@@ -1,5 +1,5 @@
-# Local development infrastructure (ARCHITECTURE §19.5).
-# Usage: `make up` then `make api` / `make dashboard`.
+# Local development infrastructure: Postgres with PostGIS and Redis. See README.md.
+# Usage: `docker compose up -d --wait`, then run the API and dashboard as the README describes.
 name: terratrix
 
 services:
@@ -29,15 +29,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-
-  localstack:
-    image: localstack/localstack:3.8
-    environment:
-      SERVICES: s3,sqs,kms,secretsmanager
-      AWS_DEFAULT_REGION: af-south-1
-    ports: ["4566:4566"]
-    volumes:
-      - ./infra/local/localstack-init.sh:/etc/localstack/init/ready.d/init.sh:ro
 
 volumes:
   pgdata:
