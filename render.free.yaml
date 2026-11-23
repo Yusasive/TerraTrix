@@ -102,6 +102,9 @@ services:
     envVars:
       - key: HOSTNAME
         value: 0.0.0.0
+      # Shown as a badge in the top bar ("Staging"); "production" hides it.
+      - key: TT_ENV
+        value: staging
       - key: TT_API_URL
         sync: false # public URL of tt-api, e.g. https://tt-api.onrender.com
       - key: TT_SITE_URL
