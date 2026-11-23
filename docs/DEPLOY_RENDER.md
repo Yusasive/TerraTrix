@@ -112,7 +112,7 @@ customers: free services sleep, the free database is deleted, and there are no b
 
 | | Paid (`render.yaml`) | Free (`render.free.yaml`) |
 |---|---|---|
-| Migrations | `preDeployCommand` | on every start of `tt-api` (free services have no pre-deploy step) |
+| Migrations | `preDeployCommand` | on every start of `tt-api`: `TT_MIGRATE_ON_START=true` (free services have no pre-deploy step; see `apps/api/docker-start.sh`) |
 | Flood | exact point, from the disk | area average for every report (free services have no disk) |
 | Purge cron | nightly | none (free has no cron jobs; the database is gone before the 90-day retention) |
 | Database | 20 GB, kept | **1 GB, deleted 30 days after creation** (+14 days to upgrade it) |

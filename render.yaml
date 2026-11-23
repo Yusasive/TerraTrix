@@ -41,14 +41,17 @@ services:
     plan: free
     healthCheckPath: /api/v1/health
     autoDeployTrigger: checksPass
-    # Free services have no preDeployCommand, so bootstrap and migrate on start (both are idempotent).
-    # One worker: a free instance has 512 MB of memory.
-    dockerCommand: >-
-      sh -c "python -m app.bootstrap && alembic upgrade head &&
-      exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1
-      --proxy-headers --forwarded-allow-ips '*' --no-server-header --no-access-log"
+    # One word, no quotes: Render passed a quoted `sh -c "..."` to the shell with its quotes, which
+    # failed with "not found" (exit 127). Setting it explicitly also replaces that saved override.
+    dockerCommand: /srv/api/docker-start.sh
     envVars:
       - fromGroup: tt-shared
+      # Free services have no preDeployCommand: bootstrap and migrate when the API starts
+      # (apps/api/docker-start.sh; both steps are idempotent). One worker: 512 MB of memory.
+      - key: TT_MIGRATE_ON_START
+        value: "true"
+      - key: TT_WORKERS
+        value: "1"
       - key: TT_DB_HOST
         fromDatabase:
           name: tt-db

@@ -37,10 +37,11 @@ COPY --from=build --chown=app:app /srv/.venv /srv/.venv
 # Migrations and their config sit beside the installed package, not inside it.
 COPY --chown=app:app apps/api/alembic.ini ./alembic.ini
 COPY --chown=app:app apps/api/migrations ./migrations
+COPY --chown=app:app --chmod=755 apps/api/docker-start.sh ./docker-start.sh
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
   CMD ["python", "-c", "import os, urllib.request as u; u.urlopen('http://127.0.0.1:%s/api/v1/health' % os.environ.get('PORT', '8000'), timeout=3)"]
-# Two worker processes per task (ARCHITECTURE section 19.2). The platform terminates TLS and sets
-# PORT (Render uses 10000); locally it defaults to 8000.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 2 --proxy-headers --forwarded-allow-ips '*' --no-server-header --no-access-log"]
+# Serves the API (see the script for TT_MIGRATE_ON_START and TT_WORKERS). Other commands, such as
+# `python -m app.maintenance purge`, override this.
+CMD ["/srv/api/docker-start.sh"]
