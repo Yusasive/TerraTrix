@@ -37,7 +37,8 @@ async function refresh(refreshToken: string): Promise<SessionTokens | null> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refreshToken }),
       cache: "no-store",
-      signal: AbortSignal.timeout(5000),
+      // Long enough for a sleeping Render free-plan API to wake; otherwise a returning user is signed out.
+      signal: AbortSignal.timeout(75_000),
     });
     return res.ok ? ((await res.json()) as SessionTokens) : null;
   } catch {

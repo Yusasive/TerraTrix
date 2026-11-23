@@ -2,6 +2,7 @@ import { CloudRain, Thermometer, Waves } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Logo } from "@/components/brand/logo";
+import { wakeApi } from "@/lib/api/server";
 
 // What the scores are made of, in words a lender recognises. Kept to things the product really does.
 const POINTS = [
@@ -11,6 +12,8 @@ const POINTS = [
 ] as const;
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
+  // Wake a sleeping API while the person types (Render free plan).
+  wakeApi();
   return (
     <div className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <aside className="relative hidden flex-col justify-between overflow-hidden bg-pine bg-[radial-gradient(60rem_40rem_at_100%_100%,rgb(23_77_58/0.6),transparent_65%)] p-12 text-white lg:flex xl:p-16">

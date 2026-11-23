@@ -184,12 +184,34 @@ export function PasswordField({
 
 export function SubmitButton({ children, pendingText }: { children: string; pendingText: string }) {
   const { pending } = useFormStatus();
+  const slow = useSlow(pending, 4000);
   return (
-    <Button type="submit" className="mt-1 h-11 w-full text-base sm:text-sm" disabled={pending} aria-disabled={pending}>
-      {pending ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : null}
-      {pending ? pendingText : children}
-    </Button>
+    <div className="mt-1 flex flex-col gap-2">
+      <Button type="submit" className="h-11 w-full text-base sm:text-sm" disabled={pending} aria-disabled={pending}>
+        {pending ? <Loader2 aria-hidden className="animate-spin motion-reduce:animate-none" /> : null}
+        {pending ? pendingText : children}
+      </Button>
+      {pending && slow ? (
+        <p role="status" className="text-center text-xs text-muted-foreground">
+          Still working: the server is waking up after a quiet spell. This can take up to a minute.
+        </p>
+      ) : null}
+    </div>
   );
+}
+
+/** True once `active` has stayed true for `ms`. */
+function useSlow(active: boolean, ms: number): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const timer = setTimeout(() => setSlow(true), ms);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [active, ms]);
+  return slow;
 }
 
 export function FormAlert({ tone, children }: { tone: "error" | "success"; children: string }) {

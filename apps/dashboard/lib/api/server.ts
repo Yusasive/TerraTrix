@@ -16,6 +16,24 @@ export type Problem = {
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; problem: Problem };
 
+const REQUEST_TIMEOUT_MS = 75_000;
+
+let lastWake = 0;
+
+/**
+ * Start waking the API without waiting for it. Called when a sign-in, sign-up or password page
+ * renders, so a free-plan API that was asleep is usually up by the time the form is sent.
+ * At most once a minute per dashboard process; errors are ignored.
+ */
+export function wakeApi(): void {
+  const now = Date.now();
+  if (now - lastWake < 60_000) return;
+  lastWake = now;
+  void fetch(`${API_URL}/api/v1/health`, { cache: "no-store", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }).catch(
+    () => undefined,
+  );
+}
+
 const UNREACHABLE: Problem = {
   status: 503,
   title: "Service unavailable",
@@ -38,7 +56,8 @@ export async function apiRequest<T>(
       headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
+      // A sleeping Render free service takes up to about a minute to wake; wait that long.
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch {
     return { ok: false, problem: UNREACHABLE };

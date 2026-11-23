@@ -192,8 +192,8 @@ def already_registered_email(to: str, reset_link: str) -> Email:
             preheader="Someone tried to sign up with this email address.",
             heading="You already have an account",
             lines=[
-                "Someone tried to sign up to TerraTrix with this email address, which already "
-                "has an account.",
+                "Someone tried to sign up to TerraTrix with "
+                f"<strong>{html.escape(to)}</strong>, which already has an account.",
                 "If it was you, sign in as usual, or choose a new password if you have forgotten it.",
             ],
             button="Reset my password",
@@ -216,7 +216,12 @@ def password_reset_email(to: str, link: str, minutes: int) -> Email:
         html=_html(
             preheader=f"Choose a new password. The link expires in {minutes} minutes.",
             heading="Reset your password",
-            lines=["We received a request to reset the password for your TerraTrix account."],
+            lines=[
+                "We received a request to reset the password for the TerraTrix account "
+                f"<strong>{html.escape(to)}</strong>.",
+                "Choose a new password with the button below. You will be signed out of other "
+                "devices once it is saved.",
+            ],
             button="Choose a new password",
             link=link,
             note=f"This link expires in {minutes} minutes and works once. If you did not ask for "
