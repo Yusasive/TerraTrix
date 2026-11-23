@@ -70,6 +70,10 @@ class Settings(BaseSettings):
     # Identity (ARCHITECTURE §12). The RS256 signing key is a secret: injected from
     # Secrets Manager when deployed; generated per process in local and test runs.
     jwt_private_key: SecretStr | None = None
+    # Demo stacks only (Render's free plan): sign with a key generated at start-up instead of
+    # TT_JWT_PRIVATE_KEY, and ignore an unreadable TT_JWT_PRIVATE_KEY with a warning. Sessions
+    # survive a restart through the refresh token; it needs a single worker (TT_WORKERS=1).
+    jwt_ephemeral_key: bool = False
     jwt_issuer: str = "https://api.terratrix.io"
     jwt_audience: str = "terratrix-dashboard"
     access_token_ttl_seconds: int = 900

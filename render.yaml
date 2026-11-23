@@ -70,8 +70,11 @@ services:
         value: "5"
       - key: TT_APP_BASE_URL
         sync: false # https://<your dashboard URL>, used in emailed links
-      - key: TT_JWT_PRIVATE_KEY
-        sync: false # RS256 signing key, one line: python scripts/render_secrets.py
+      # No signing key to paste on the free plan: the API generates one when it starts. Sign-ins
+      # survive a restart through the refresh token. For a paid stack set TT_JWT_PRIVATE_KEY
+      # (one line from scripts/render_secrets.py) and drop this.
+      - key: TT_JWT_EPHEMERAL_KEY
+        value: "true"
       - key: TT_COORDS_KEYS
         sync: false # coordinate key ring: python scripts/render_secrets.py
       # Mail goes through Mailjet. Free Render services block outbound ports 25, 465 and 587,

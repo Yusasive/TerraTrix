@@ -115,3 +115,28 @@ def test_first_line_only_of_a_real_key_is_reported_as_cut_off(pem: str) -> None:
     first_line = pem.splitlines()[0]
     with pytest.raises(SigningKeyMissingError, match="cut off"):
         _keys(first_line)
+
+
+def test_demo_stack_generates_its_own_key() -> None:
+    keys = JwtKeys.from_settings(Settings(env="staging", jwt_ephemeral_key=True))
+    assert keys.public_pem.startswith(b"-----BEGIN PUBLIC KEY-----")
+
+
+def test_demo_stack_ignores_an_unreadable_key_instead_of_crashing() -> None:
+    bad = SecretStr("x" * 64)  # what a wrong paste looked like on Render
+    keys = JwtKeys.from_settings(
+        Settings(env="staging", jwt_ephemeral_key=True, jwt_private_key=bad)
+    )
+    assert keys.public_pem.startswith(b"-----BEGIN PUBLIC KEY-----")
+
+
+def test_demo_stack_still_uses_a_readable_key(pem: str) -> None:
+    keys = JwtKeys.from_settings(
+        Settings(env="staging", jwt_ephemeral_key=True, jwt_private_key=SecretStr(pem))
+    )
+    assert keys.public_pem == _keys(pem).public_pem
+
+
+def test_deployed_without_a_key_or_the_demo_switch_refuses_to_start() -> None:
+    with pytest.raises(SigningKeyMissingError, match="TT_JWT_EPHEMERAL_KEY"):
+        JwtKeys.from_settings(Settings(env="staging"))

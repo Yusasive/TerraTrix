@@ -20,7 +20,7 @@ from app.modules.identity.email import ConsoleEmailSender, EmailSender, SmtpEmai
 from app.modules.identity.ratelimit import AttemptLimiter
 from app.modules.identity.router import router as identity_router
 from app.modules.identity.service import IdentityService
-from app.modules.identity.tokens import JwtKeys
+from app.modules.identity.tokens import JwtKeys, SigningKeyMissingError
 from app.modules.privacy.crypto import CoordinateCipher, KeyRingProvider, LocalKeyProvider
 from app.modules.reference.router import router as reference_router
 from app.modules.reports.flood_stack import FloodStackReader
@@ -54,15 +54,44 @@ def default_cipher(settings: Settings) -> CoordinateCipher:
     )
 
 
+class ConfigurationError(RuntimeError):
+    """Settings that stop the API from starting, all listed at once."""
+
+
+def _startup_parts(
+    settings: Settings, email_sender: EmailSender | None
+) -> tuple[JwtKeys, CoordinateCipher, EmailSender]:
+    """Build the parts that depend on secrets, and report every bad setting in one message.
+
+    Checking them one at a time meant one failed deploy per mistake.
+    """
+    problems: list[str] = []
+    keys = cipher = sender = None
+    try:
+        keys = JwtKeys.from_settings(settings)
+    except (SigningKeyMissingError, ValueError) as exc:
+        problems.append(str(exc))
+    try:
+        cipher = default_cipher(settings)
+    except (RuntimeError, ValueError) as exc:
+        problems.append(f"TT_COORDS_KEYS: {exc}")
+    try:
+        sender = email_sender or default_email_sender(settings)
+    except RuntimeError as exc:
+        problems.append(f"{exc} (set TT_EMAIL_FROM and TT_SMTP_HOST)")
+    if problems or keys is None or cipher is None or sender is None:
+        listed = "\n".join(f"  - {p}" for p in problems)
+        raise ConfigurationError(f"TerraTrix cannot start. Fix these settings:\n{listed}")
+    return keys, cipher, sender
+
+
 def create_app(
     settings: Settings | None = None, *, email_sender: EmailSender | None = None
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, json=settings.log_json)
     init_sentry(settings)
-    keys = JwtKeys.from_settings(settings)
-    cipher = default_cipher(settings)
-    sender = email_sender or default_email_sender(settings)
+    keys, cipher, sender = _startup_parts(settings, email_sender)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

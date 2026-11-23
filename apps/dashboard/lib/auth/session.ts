@@ -24,7 +24,9 @@ export const requireUser = cache(async (): Promise<Me> => {
   if (!token) redirect("/login");
   const result = await apiRequest<Me>("/api/v1/me", { accessToken: token });
   if (!result.ok) {
-    if (result.problem.status === 401) redirect("/login");
+    // A token the API no longer accepts: refresh it once instead of bouncing between /login
+    // (which sends signed-in users away) and this page (app/session/expired/route.ts).
+    if (result.problem.status === 401) redirect("/session/expired");
     throw new Error(result.problem.detail);
   }
   return result.data;

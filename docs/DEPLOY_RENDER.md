@@ -118,11 +118,12 @@ customers: free services sleep, the free database is deleted, and there are no b
 | Database | 20 GB, kept | **1 GB, deleted 30 days after creation** (+14 days to upgrade it) |
 | Redis | persisted | 25 MB, emptied on restart (rate-limit counters reset) |
 | Sleep | never | after 15 idle minutes; the next request takes about a minute |
+| Signing key | `TT_JWT_PRIVATE_KEY` | none to paste: `TT_JWT_EPHEMERAL_KEY=true` makes a new one at each start; sign-ins carry on through the refresh token |
 
 Steps:
 
 1. Commit and push to GitHub. Deploys wait for CI to pass (`autoDeployTrigger: checksPass`).
-2. Run `uv run python scripts/render_secrets.py` and keep the output.
+2. Run `uv run python scripts/render_secrets.py` and keep the `TT_COORDS_KEYS` line (the free plan does not need the signing key).
 3. Render dashboard, **New, Blueprint**, pick the repository and set **Blueprint Path** to
    `render.free.yaml`. Fill in the `sync: false` variables as in step 2 above. Before the first
    deploy you do not know the URLs yet: put `https://tt-api.onrender.com` and

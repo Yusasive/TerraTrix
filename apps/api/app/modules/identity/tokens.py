@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import jwt
+import structlog
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
@@ -18,6 +19,8 @@ from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
 from app.core.config import Settings
 
 ALGORITHM = "RS256"
+
+log = structlog.get_logger(__name__)
 
 
 class SigningKeyMissingError(RuntimeError):
@@ -96,20 +99,29 @@ class JwtKeys:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> JwtKeys:
+        private: PrivateKeyTypes | None = None
         if settings.jwt_private_key is not None:
             try:
                 private = load_signing_key(settings.jwt_private_key.get_secret_value())
             except ValueError as exc:
                 # Say what is wrong without printing any part of the key.
-                raise SigningKeyMissingError(
+                problem = (
                     f"TT_JWT_PRIVATE_KEY is not a readable private key: {exc}. Run "
-                    "scripts/render_secrets.py and paste its one-line TT_JWT_PRIVATE_KEY value."
-                ) from exc
-        elif not settings.is_deployed:
-            # Local and test runs: a fresh key per process. Tokens do not survive a restart.
+                    "scripts/render_secrets.py and paste its one-line TT_JWT_PRIVATE_KEY value"
+                )
+                if not settings.jwt_ephemeral_key:
+                    raise SigningKeyMissingError(problem) from exc
+                log.warning("jwt_key_ignored", reason=str(exc))
+        if private is None:
+            if settings.is_deployed and not settings.jwt_ephemeral_key:
+                raise SigningKeyMissingError(
+                    "TT_JWT_PRIVATE_KEY must be set when deployed "
+                    "(or TT_JWT_EPHEMERAL_KEY=true on a demo stack)"
+                )
+            if settings.is_deployed:
+                log.warning("jwt_key_generated_at_startup")
+            # A fresh key for this process. Local runs, tests and demo stacks.
             private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        else:
-            raise SigningKeyMissingError("TT_JWT_PRIVATE_KEY must be set when deployed")
         if not isinstance(private, rsa.RSAPrivateKey):
             raise SigningKeyMissingError("TT_JWT_PRIVATE_KEY must be an RSA private key")
         return cls(

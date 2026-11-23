@@ -99,7 +99,8 @@ class KeyRingProvider:
 
     @classmethod
     def from_spec(cls, spec: str) -> KeyRingProvider:
-        return cls(tuple(parse_key_ring(spec)))
+        # Pasted values often carry quotes or surrounding whitespace.
+        return cls(tuple(parse_key_ring(spec.strip().strip("\"'"))))
 
     @property
     def key_ref(self) -> str:
