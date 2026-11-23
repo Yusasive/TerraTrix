@@ -36,3 +36,18 @@ def test_a_demo_stack_with_its_settings_starts() -> None:
         smtp_port=2525,
     )
     assert create_app(settings) is not None
+
+
+def test_a_bare_coordinate_key_is_accepted_as_v1() -> None:
+    from app.modules.privacy.crypto import parse_key_ring
+
+    key = os.urandom(32).hex()
+    assert parse_key_ring(key) == [("v1", bytes.fromhex(key))]
+
+
+def test_a_wrong_coordinate_ring_is_described_not_shown() -> None:
+    from app.modules.privacy.crypto import parse_key_ring
+
+    with pytest.raises(ValueError, match="got 20 characters without a ':'") as info:
+        parse_key_ring("not-a-key-ring-value")
+    assert "not-a-key" not in str(info.value)

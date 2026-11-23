@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -68,10 +69,18 @@ KEY_ID_MAX = 32
 def parse_key_ring(spec: str) -> list[tuple[str, bytes]]:
     """`v1:<64 hex>,v2:<64 hex>` -> [(id, key)]. The last entry is the active key."""
     ring: list[tuple[str, bytes]] = []
-    for entry in (e.strip() for e in spec.split(",") if e.strip()):
+    entries = [e.strip() for e in spec.split(",") if e.strip()]
+    # A lone key without its id (64 hex characters, "v1:" left off when pasting) is the first key.
+    if len(entries) == 1 and ":" not in entries[0] and re.fullmatch(r"[0-9a-fA-F]{64}", entries[0]):
+        entries = [f"v1:{entries[0]}"]
+    for entry in entries:
         key_id, _, hex_key = entry.partition(":")
         if not key_id or not hex_key or len(key_id.encode()) > KEY_ID_MAX:
-            raise ValueError("key ring entries look like <id>:<64 hex characters>")
+            # Describe the value without showing it.
+            raise ValueError(
+                "key ring entries look like v1:<64 hex characters>; got "
+                f"{len(entry)} characters {'with' if ':' in entry else 'without'} a ':'"
+            )
         try:
             key = bytes.fromhex(hex_key)
         except ValueError as exc:
