@@ -59,7 +59,7 @@ def test_normalized_pem_has_64_character_lines(pem: str) -> None:
 )
 def test_broken_key_fails_with_a_clear_message_that_hides_the_key(value: str) -> None:
     with pytest.raises(
-        SigningKeyMissingError, match="TT_JWT_PRIVATE_KEY is not a readable PEM"
+        SigningKeyMissingError, match="TT_JWT_PRIVATE_KEY is not a readable private key"
     ) as info:
         _keys(value)
     assert "MIIE" not in str(info.value)
@@ -70,3 +70,48 @@ def test_truncated_key_is_reported_not_crashed(pem: str) -> None:
     truncated = "\n".join(lines[:5] + lines[-1:])  # BEGIN, a few body lines, END
     with pytest.raises(SigningKeyMissingError):
         _keys(truncated)
+
+
+def test_one_line_key_from_the_secrets_script_loads(pem: str) -> None:
+    import importlib.util
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[3] / "scripts" / "render_secrets.py"
+    spec = importlib.util.spec_from_file_location("render_secrets", script)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    one_line = module.jwt_private_key()
+    assert "\n" not in one_line
+    assert one_line.startswith("MII")
+    assert _keys(one_line).public_pem.startswith(b"-----BEGIN PUBLIC KEY-----")
+
+
+def test_pem_body_alone_on_one_line_loads(pem: str) -> None:
+    body = "".join(pem.splitlines()[1:-1])
+    assert _keys(body).public_pem == _keys(pem).public_pem
+
+
+@pytest.mark.parametrize(
+    ("value", "explains"),
+    [
+        pytest.param(
+            "-----BEGIN PRIVATE KEY-----", "END line is missing", id="cut at first line break"
+        ),
+        pytest.param(
+            "v1:" + "ab" * 32, "looks like TT_COORDS_KEYS", id="coords ring in the wrong field"
+        ),
+        pytest.param("   ", "empty", id="blank"),
+        pytest.param("hello world", "neither a PEM block nor", id="something else"),
+    ],
+)
+def test_wrong_values_say_what_is_wrong(value: str, explains: str) -> None:
+    with pytest.raises(SigningKeyMissingError, match=explains):
+        _keys(value)
+
+
+def test_first_line_only_of_a_real_key_is_reported_as_cut_off(pem: str) -> None:
+    first_line = pem.splitlines()[0]
+    with pytest.raises(SigningKeyMissingError, match="cut off"):
+        _keys(first_line)

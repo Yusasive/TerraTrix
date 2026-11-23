@@ -71,7 +71,7 @@ services:
       - key: TT_APP_BASE_URL
         sync: false # https://<your dashboard URL>, used in emailed links
       - key: TT_JWT_PRIVATE_KEY
-        sync: false # RS256 private key (PEM): python scripts/render_secrets.py
+        sync: false # RS256 signing key, one line: python scripts/render_secrets.py
       - key: TT_COORDS_KEYS
         sync: false # coordinate key ring: python scripts/render_secrets.py
       # Mail goes through Mailjet. Free Render services block outbound ports 25, 465 and 587,

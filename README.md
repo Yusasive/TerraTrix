@@ -32,6 +32,17 @@ docker compose up -d --wait               # Postgres on :5433 and Redis on :6379
 The compose file creates the database roles and a separate `terratrix_test` database on first start.
 If port 5433 is already taken on your machine, see [Troubleshooting](#troubleshooting).
 
+`pnpm install` also turns on the Git hooks in [`.husky`](.husky), which run the CI checks locally:
+
+| Hook | What it runs | Time |
+|---|---|---|
+| pre-commit | blocks private keys, coordinate key rings and `.env` files; ruff and ESLint on the staged files | seconds |
+| pre-push | the CI checks for the parts the push changes ([`scripts/ci-local.sh`](scripts/ci-local.sh)) | about a minute for Python, seconds for the dashboard |
+
+Run everything by hand with `pnpm check` (add `TT_CHECK_IMAGES=1` to build the Docker images too). Database
+tests are skipped unless Postgres answers at `TT_TEST_PG` (default `localhost:5433`), so export it in your
+shell profile if yours runs elsewhere. Skip a hook once with `--no-verify`.
+
 ## Run the tests
 
 Everything at once, from the repository root. This is what CI runs:

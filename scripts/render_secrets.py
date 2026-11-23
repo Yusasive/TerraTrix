@@ -11,6 +11,7 @@ in your password manager: lose TT_COORDS_KEYS and the stored exact coordinates b
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 
 from cryptography.hazmat.primitives import serialization
@@ -18,12 +19,17 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 
 def jwt_private_key() -> str:
+    """The signing key as ONE line of base64 (PKCS#8 DER): no line breaks for a dashboard to lose.
+
+    The API also accepts the usual multi-line PEM block; this form is just harder to paste wrong.
+    """
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    return key.private_bytes(
-        serialization.Encoding.PEM,
+    der = key.private_bytes(
+        serialization.Encoding.DER,
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
-    ).decode()
+    )
+    return base64.b64encode(der).decode()
 
 
 def next_ring(existing: str | None) -> str:
@@ -43,7 +49,7 @@ def main() -> None:
         print("TT_COORDS_KEYS (new key added last; keep the old ones, they open old reports):")
         print(next_ring(args.rotate_coords))
         return
-    print("# TT_JWT_PRIVATE_KEY (paste the whole block, including the BEGIN and END lines)")
+    print("# TT_JWT_PRIVATE_KEY (one line; paste all of it)")
     print(jwt_private_key())
     print("# TT_COORDS_KEYS (the encryption keys for exact farm coordinates; back this up)")
     print(next_ring(None))

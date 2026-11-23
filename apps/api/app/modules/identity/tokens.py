@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
 
 from app.core.config import Settings
 
@@ -26,6 +27,10 @@ class SigningKeyMissingError(RuntimeError):
 _PEM = re.compile(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", re.DOTALL)
 
 
+def _clean(text: str) -> str:
+    return text.strip().strip("\"'").replace("\\n", "\n").replace("\\r", "").strip()
+
+
 def normalize_pem(text: str) -> bytes:
     """Rebuild a PEM block that lost its line breaks in an environment variable.
 
@@ -33,10 +38,10 @@ def normalize_pem(text: str) -> bytes:
     quotes. The base64 body is the same in every case, so take it out and re-wrap it at 64
     characters. Raises ValueError (never echoing the key) when no PEM block is found.
     """
-    cleaned = text.strip().strip("\"'").replace("\\n", "\n").replace("\\r", "")
+    cleaned = _clean(text)
     match = _PEM.search(cleaned)
     if match is None:
-        raise ValueError("no -----BEGIN ...----- / -----END ...----- block found")
+        raise ValueError(_describe(cleaned))
     label, body = match.group(1), "".join(match.group(2).split())
     try:
         base64.b64decode(body, validate=True)
@@ -48,6 +53,42 @@ def normalize_pem(text: str) -> bytes:
     ).encode()
 
 
+def _describe(cleaned: str) -> str:
+    """What the value looks like, for the error message. Never includes any of the value."""
+    size = f"{len(cleaned)} characters"
+    if not cleaned:
+        return "the value is empty"
+    if cleaned.startswith("v1:") or re.fullmatch(r"(v\d+:[0-9a-f]{64},?)+", cleaned):
+        return f"it looks like TT_COORDS_KEYS, not the signing key ({size})"
+    if "-----BEGIN" in cleaned and "-----END" not in cleaned:
+        return (
+            f"the BEGIN line is there but the END line is missing ({size}): the value was cut off, "
+            "usually at the first line break"
+        )
+    if "-----END" in cleaned and "-----BEGIN" not in cleaned:
+        return f"the END line is there but the BEGIN line is missing ({size})"
+    return f"it is neither a PEM block nor a single line of base64 ({size})"
+
+
+def load_signing_key(text: str) -> PrivateKeyTypes:
+    """The private key from TT_JWT_PRIVATE_KEY, as a PEM block or as one line of base64.
+
+    The one-line form (the PEM body without its BEGIN/END lines and line breaks) is what
+    scripts/render_secrets.py prints, because it survives any single-line input box.
+    """
+    cleaned = _clean(text)
+    if "-----" in cleaned:
+        return serialization.load_pem_private_key(normalize_pem(cleaned), password=None)
+    compact = "".join(cleaned.split())
+    try:
+        der = base64.b64decode(compact, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError(_describe(cleaned)) from None
+    if not compact.startswith("MII"):
+        raise ValueError(_describe(cleaned))
+    return serialization.load_der_private_key(der, password=None)
+
+
 @dataclass(frozen=True)
 class JwtKeys:
     private_pem: bytes
@@ -57,14 +98,12 @@ class JwtKeys:
     def from_settings(cls, settings: Settings) -> JwtKeys:
         if settings.jwt_private_key is not None:
             try:
-                private = serialization.load_pem_private_key(
-                    normalize_pem(settings.jwt_private_key.get_secret_value()), password=None
-                )
+                private = load_signing_key(settings.jwt_private_key.get_secret_value())
             except ValueError as exc:
                 # Say what is wrong without printing any part of the key.
                 raise SigningKeyMissingError(
-                    f"TT_JWT_PRIVATE_KEY is not a readable PEM private key ({exc}). Paste the whole "
-                    "block from scripts/render_secrets.py, including the BEGIN and END lines."
+                    f"TT_JWT_PRIVATE_KEY is not a readable private key: {exc}. Run "
+                    "scripts/render_secrets.py and paste its one-line TT_JWT_PRIVATE_KEY value."
                 ) from exc
         elif not settings.is_deployed:
             # Local and test runs: a fresh key per process. Tokens do not survive a restart.

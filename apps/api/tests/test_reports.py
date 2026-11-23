@@ -383,7 +383,8 @@ async def test_list_items_carry_every_hazard_score_and_confidence(
         await _report(api, key, {"latitude": 9.0, "longitude": 7.5, "crop_type": "maize"})
     ).json()["data"]
     items = {
-        i["report_id"]: i for i in (await api.get("/api/v1/risk-reports", headers=_auth(key))).json()["data"]
+        i["report_id"]: i
+        for i in (await api.get("/api/v1/risk-reports", headers=_auth(key))).json()["data"]
     }
     for created in (full, none):
         item = items[created["report_id"]]

@@ -29,7 +29,7 @@ variables marked `sync: false`:
 
 | Variable | Value |
 |---|---|
-| `TT_JWT_PRIVATE_KEY` | the PEM block from the script (whole block) |
+| `TT_JWT_PRIVATE_KEY` | the one-line value from the script (about 1,600 characters starting `MII`; a multi-line PEM block also works) |
 | `TT_COORDS_KEYS` | the `v1:...` line from the script |
 | `TT_EMAIL_FROM`, `TT_SMTP_HOST`, `TT_SMTP_USER`, `TT_SMTP_PASSWORD` | from your SMTP provider (port 587 is set; use 465 for implicit TLS) |
 | `TT_APP_BASE_URL` | the dashboard's URL, e.g. `https://tt-dashboard.onrender.com` (you can edit it after the first deploy) |

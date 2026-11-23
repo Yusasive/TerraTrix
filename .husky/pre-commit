@@ -1,0 +1,33 @@
+# Fast checks on what is being committed (a few seconds). The full suite runs on push.
+# Skip once, when you really must: git commit --no-verify
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+# 1. Secrets. Real key material, not the words "PRIVATE KEY" (tests and docs mention those):
+#    PEM/DER key bodies start with "MII", and TT_COORDS_KEYS entries are "v1:" + 64 hex characters.
+leaks=$(git diff --cached --name-only --diff-filter=ACMR -z \
+  | xargs -0 -I{} sh -c 'git show ":$1" 2>/dev/null | grep -IqE "MII[A-Za-z0-9+/=]{40,}|v1:[0-9a-f]{64}" && printf "  %s\n" "$1"' _ {} || true)
+if [ -n "$leaks" ]; then
+  echo "pre-commit: these staged files contain what looks like a private key or coordinate key ring:"
+  printf '%s\n' "$leaks"
+  echo "Keep secrets in Render and your password manager. Unstage with: git restore --staged <file>"
+  exit 1
+fi
+envs=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)\.env(\..+)?$' | grep -vE '\.env\.example$' || true)
+if [ -n "$envs" ]; then
+  echo "pre-commit: refusing to commit environment files:"
+  printf '  %s\n' $envs
+  exit 1
+fi
+
+# 2. Python: lint and format the staged files.
+if git diff --cached --name-only --diff-filter=ACMR -- '*.py' | grep -q .; then
+  git diff --cached --name-only --diff-filter=ACMR -z -- '*.py' | xargs -0 uv run ruff check --
+  git diff --cached --name-only --diff-filter=ACMR -z -- '*.py' | xargs -0 uv run ruff format --check --
+fi
+
+# 3. Dashboard: ESLint on the staged files.
+if git diff --cached --name-only --diff-filter=ACMR -- 'apps/dashboard/*.ts' 'apps/dashboard/*.tsx' 'apps/dashboard/*.mjs' | grep -q .; then
+  (cd apps/dashboard && git diff --cached --name-only --diff-filter=ACMR --relative -z -- '*.ts' '*.tsx' '*.mjs' \
+    | xargs -0 pnpm exec eslint --no-warn-ignored --)
+fi

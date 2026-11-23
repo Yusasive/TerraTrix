@@ -6,8 +6,13 @@
     "node": ">=20.9.0"
   },
   "scripts": {
+    "prepare": "husky",
     "dashboard": "pnpm --filter @terratrix/dashboard dev",
     "dashboard:build": "pnpm --filter @terratrix/dashboard build",
-    "dashboard:check": "pnpm --filter @terratrix/dashboard check"
+    "dashboard:check": "pnpm --filter @terratrix/dashboard check",
+    "check": "sh scripts/ci-local.sh"
+  },
+  "devDependencies": {
+    "husky": "9.1.7"
   }
 }
